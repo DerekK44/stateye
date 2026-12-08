@@ -2,7 +2,6 @@ import numpy as np
 import matplotlib.pyplot as plt
 from scipy.special import erfinv, erf
 from typing import Union
-import math
 
 """
 Functions for generating 2D bathtub plots from eye diagrams.
@@ -51,7 +50,8 @@ def generate_vertical_bathtub_nrz(
                     )
                 )
                 cdf = np.cumsum(np.flip(hist2d[sidx, :]))
-                cdf *= transition_density / np.max(cdf)
+                if cdf[-1] > 0:  # an all-zero slice contributes nothing
+                    cdf *= transition_density / cdf[-1]
                 raw_bathtub[sidx, :, 0] += np.roll(np.flip(cdf), roll_idx)
             elif bit_value == 1:  # 1-level
                 bathtub[sidx, :, 0] += q_scale_fit(
@@ -61,7 +61,8 @@ def generate_vertical_bathtub_nrz(
                     mean_shift=-sensitivity / 2,
                 )
                 cdf = np.cumsum(hist2d[sidx, :])
-                cdf *= transition_density / np.max(cdf)
+                if cdf[-1] > 0:  # an all-zero slice contributes nothing
+                    cdf *= transition_density / cdf[-1]
                 raw_bathtub[sidx, :, 0] += np.roll(cdf, -roll_idx)
             else:
                 raise NotImplementedError("ERROR: `bit_value` must be either 0 or 1.")
@@ -113,7 +114,8 @@ def generate_vertical_bathtub_pam4(
                         )
                     )
                     cdf = np.cumsum(np.flip(hist2d[sidx, :]))
-                    cdf *= transition_density / np.max(cdf)
+                    if cdf[-1] > 0:  # an all-zero slice contributes nothing
+                        cdf *= transition_density / cdf[-1]
                     raw_bathtub[sidx, :, eye_idx] += np.flip(cdf)
                 else:  # integrate upwards
                     bathtub[sidx, :, eye_idx] += q_scale_fit(
@@ -123,7 +125,8 @@ def generate_vertical_bathtub_pam4(
                         mean_shift=0,
                     )
                     cdf = np.cumsum(hist2d[sidx, :])
-                    cdf *= transition_density / np.max(cdf)
+                    if cdf[-1] > 0:  # an all-zero slice contributes nothing
+                        cdf *= transition_density / cdf[-1]
                     raw_bathtub[sidx, :, eye_idx] += cdf
 
 
@@ -133,6 +136,11 @@ def q_scale_fit(
     rho_t: float,
     mean_shift: float,
 ) -> dict:
+    if not np.any(hist1d):
+        # No in-range samples for this (phase, pattern), so there is nothing to
+        # fit.  Contributes no bit errors.
+        return np.zeros(len(input_scale))
+
     mask = np.nonzero(hist1d)
     scale = input_scale[mask]
     cdf = np.cumsum(hist1d[mask])
@@ -146,16 +154,12 @@ def q_scale_fit(
     scale = scale[mask]
 
     if len(qv) <= 1:
-        # No q-scale values could be found
+        # No q-scale values could be found (all the data sits in a single bin),
+        # just make a sharp cutoff.
         ber = np.ones(len(input_scale)) * rho_t
-        if math.isclose(np.sum(hist1d), 0):
-            # No data.  Just return no bit errors.
-            return ber
-        else:
-            # Some data, just make a sharp cutoff.
-            idx = np.where(hist1d != 0)[0][0]
-            ber[:idx] = 0
-            return ber
+        idx = np.where(hist1d != 0)[0][0]
+        ber[:idx] = 0
+        return ber
     else:
         # Fit, scale = qv*sigma + mean
         sigma, mean = np.polyfit(qv, scale, deg=1)
