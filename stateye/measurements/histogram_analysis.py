@@ -2,9 +2,10 @@ import numpy as np
 from .timer import timer
 from .bathtub import to_q_scale
 from scipy.special import erfc
-from scipy.optimize import root
+from scipy.optimize import root, brentq
 from functools import lru_cache
 from math import sqrt
+import warnings
 
 """
 Functions for analyzing and extracting statistics from the 2D eye histograms.
@@ -231,6 +232,51 @@ def Qinv_BER(BER):
     sol = root(lambda x: np.log10(Q(x)) - np.log10(BER), 0)
     return float(sol.x[0])
 
+def solve_noise_sigma(
+    get_error_ratio,
+    target: float,
+    sigma_lo: float,
+    sigma_hi: float,
+    points_per_decade: int = 8,
+):
+    """
+    Find the noise sigma at which `get_error_ratio(sigma)` equals `target`, for
+    an error ratio (BER or SER) that increases with sigma.
+
+    The residual log10(error ratio) - log10(target) is scanned on a geometric
+    grid from `sigma_lo` to `sigma_hi`, and the sign change at the largest sigma
+    is refined with brentq.  (An unbracketed solver is not reliable here: the
+    residual falls off a cliff at small sigma and saturates at large sigma.)
+
+    Returns (sigma, status).  The status is "ok" when a root was found.  If not,
+    sigma is NaN and the status is the reason.
+    """
+    log_target = np.log10(target)
+    tiny = np.finfo(float).tiny
+
+    def residual(sigma):
+        # The error ratio underflows to exactly zero at small sigma
+        return np.log10(max(get_error_ratio(sigma), tiny)) - log_target
+
+    if not (0 < sigma_lo < sigma_hi):
+        return np.nan, "there is no valid range of sigma to search"
+    n = int(np.ceil(points_per_decade * np.log10(sigma_hi / sigma_lo))) + 1
+    grid = np.geomspace(sigma_lo, sigma_hi, max(n, 2))
+    res = np.array([residual(sigma) for sigma in grid])
+
+    if not np.all(np.isfinite(res)):
+        return np.nan, "the error ratio is not finite"
+    crossings = np.nonzero((res[:-1] < 0) & (res[1:] >= 0))[0]
+    if len(crossings) == 0:
+        if res[0] >= 0:
+            return np.nan, "closed eye, the error ratio exceeds the target for any amount of added noise"
+        return np.nan, "the error ratio never reaches the target"
+    i = crossings[-1]
+    if res[i + 1] == 0:
+        return grid[i + 1], "ok"
+    return brentq(residual, grid[i], grid[i + 1], xtol=1e-12, rtol=1e-10), "ok"
+
+
 @timer
 def compute_tdec_r(
     d: dict, 
@@ -243,6 +289,8 @@ def compute_tdec_r(
     """
     Compute the noise that could be added by a receiver, as detailed in Equation (95-3)
     of IEEE Std 802.3-2015 Standards for Ethernet
+
+    Returns NaN (with a warning) if no such noise exists, e.g. for a closed eye.
     """
 
     # First find the 0 and 1 UI crossing points, determined by the average of the eye
@@ -274,9 +322,14 @@ def compute_tdec_r(
             t2 = np.dot(hist[side+"_lower"], Q((Pavg - y_lower) / sigma)) / np.sum(hist[side+"_lower"])
             return 0.5 * (t1 + t2)
 
-        sigma_guess = (y_upper[np.argmax(hist[side+"_upper"])] - Pavg)
-        sol = root(lambda sigma: (np.log10(get_ber(abs(sigma))) - np.log10(TARGET_BER)), x0=sigma_guess, tol=1e-6)
-        sigmas.append(abs(sol.x[0]))
+        # Search from one histogram bin up to the full histogram span
+        sigma, status = solve_noise_sigma(
+            get_ber, TARGET_BER, sigma_lo=d["dy"], sigma_hi=d["y"][-1] - d["y"][0]
+        )
+        if status != "ok":
+            warnings.warn(f"compute_tdec_r ({side} side): {status}.  TDEC is not defined for this eye.")
+            return np.nan
+        sigmas.append(sigma)
 
     N = min(sigmas) 
     return (1 - M1) * np.sqrt(N**2 + S**2 - M2**2)
@@ -294,7 +347,13 @@ def compute_tdecq_r(
     """
     Compute the noise that could be added by a receiver, as detailed in Equation (121-11)
     of IEEE Std 802.3bs-2017 Standards for Ethernet
+
+    Returns NaN (with a warning) if no such noise exists, e.g. for a closed eye.
     """
+    if not np.isfinite(oma):
+        # The OMA could not be measured, so the sub-eye thresholds are unknown
+        return np.nan
+
     # First find the 0 and 1 UI crossing points, determined by the average of the eye
     # diagram crossing times.  This function is only executed if the sampling_offset_mode
     # is set to "half_ui".
@@ -342,9 +401,16 @@ def compute_tdecq_r(
             ser3 = np.dot(hist["CF_"+side+"_3"], G(d["y"], sigma_G, Pth3))
             return ser1 + ser2 + ser3
 
-        sigma_guess = oma/3/10
-        sol = root(lambda sigma: (np.log10(get_ser(abs(sigma))) - np.log10(TARGET_SER)), x0=sigma_guess, tol=1e-6)
-        sigmas.append(abs(sol.x[0]))
+        # Search from one histogram bin up to the full histogram span.  The
+        # Gaussian G has a width of Ceq * sigma, and is not resolved by the
+        # histogram below one bin.
+        sigma, status = solve_noise_sigma(
+            get_ser, TARGET_SER, sigma_lo=dy / Ceq, sigma_hi=(d["y"][-1] - d["y"][0]) / Ceq
+        )
+        if status != "ok":
+            warnings.warn(f"compute_tdecq_r ({side} side): {status}.  TDECQ is not defined for this eye.")
+            return np.nan
+        sigmas.append(sigma)
 
     N = min(sigmas) # We want the largest of the left/right SERs to be equal to the TARGET_SER
     return np.sqrt(N**2 + S**2)
