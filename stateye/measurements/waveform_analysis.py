@@ -288,10 +288,11 @@ def compute_x1x0_oma(
         counts[one_key] = num_one_segments
         msmts[oma_key] = p1 - p0
         counts[oma_key] = min([num_zero_segments, num_one_segments])
-        if p0 == 0:
-            msmts[er_key] = np.nan
-        else:
+        if (p0 > 0) and (p1 > 0):
             msmts[er_key] = 10 * np.log10(p1 / p0)
+        else:
+            # The extinction ratio is not defined for levels that are not positive
+            msmts[er_key] = np.nan
         counts[er_key] = counts[oma_key]
 
 
@@ -378,10 +379,11 @@ def compute_oma_outer(
         counts[three_key] = num_three_segments
         msmts[oma_key] = p3 - p0
         counts[oma_key] = min([num_zero_segments, num_three_segments])
-        if p0 == 0:
-            msmts[er_key] = np.nan
-        else:
+        if (p0 > 0) and (p3 > 0):
             msmts[er_key] = 10 * np.log10(p3 / p0)
+        else:
+            # The extinction ratio is not defined for levels that are not positive
+            msmts[er_key] = np.nan
         counts[er_key] = counts[oma_key]
 
 

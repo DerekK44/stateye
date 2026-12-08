@@ -128,7 +128,13 @@ def pam4_histogram_analysis(
 
 @timer
 def compute_d_lev(hist_data: np.ndarray, d: dict) -> float:
-    return [np.dot(hist_data[d["sidx"], :, zi], d["y"])/np.sum(hist_data[d["sidx"], :, zi]) for zi in range(hist_data.shape[2])]
+    d_lev = []
+    for zi in range(hist_data.shape[2]):
+        h = hist_data[d["sidx"], :, zi]
+        total = np.sum(h)
+        # NaN for patterns without any samples at the sampling time
+        d_lev.append(np.dot(h, d["y"]) / total if total > 0 else np.nan)
+    return d_lev
 
 @timer
 def compute_symbol_level_mse(
@@ -140,8 +146,13 @@ def compute_symbol_level_mse(
 ):
     h = d["hd"][d["sidx"], t_lower : t_upper]
     y = d["y"][t_lower : t_upper]
-    level_mean = np.dot(h, y) / np.sum(h)
-    level_mse = np.sum(h * ((y - level_mean)) ** 2) / np.sum(h)
+    total = np.sum(h)
+    if total > 0:
+        level_mean = np.dot(h, y) / total
+        level_mse = np.sum(h * ((y - level_mean)) ** 2) / total
+    else:
+        # No samples of this level at the sampling time
+        level_mse = np.nan
     msmts.update({level_name: level_mse})
 
 @timer
