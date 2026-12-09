@@ -533,6 +533,6 @@ def compute_edge_statistics(
             msmts[f"undershoot_percentage_{oma_type}"] = (
                 100 * (msmts[zero_level_key] - under_y) / msmts[f"oma_{oma_type}"]
             )
-            counts[f"undershoot_percentage_{oma_type}"] = min([rising_counts, under_counts])
+            counts[f"undershoot_percentage_{oma_type}"] = min([falling_counts, under_counts])
             msmts[f"abs_undershoot_time_{oma_type}"] = under_t - t_center
-            counts[f"abs_undershoot_time_{oma_type}"] = min([rising_counts, under_counts])
+            counts[f"abs_undershoot_time_{oma_type}"] = min([falling_counts, under_counts])
