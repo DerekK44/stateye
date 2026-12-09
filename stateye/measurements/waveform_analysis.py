@@ -164,7 +164,7 @@ def pam4_waveform_analysis(
 
     msmts["oma_xp"] = msmts["three_level_xp"] - msmts["zero_level_xp"]
     counts["oma_xp"] = min([counts["three_level_xp"], counts["zero_level_xp"]])
-    if (msmts["one_level_xp"] > 0) and (msmts["zero_level_xp"] > 0):
+    if (msmts["three_level_xp"] > 0) and (msmts["zero_level_xp"] > 0):
         msmts["extinction_ratio_xp"] = 10 * np.log10(msmts["three_level_xp"] / msmts["zero_level_xp"])
         counts["extinction_ratio_xp"] = counts["oma_xp"]
     else:
