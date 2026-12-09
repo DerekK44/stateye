@@ -272,7 +272,7 @@ class Eye:
                 if not np.isnan(msmts["threshold"]):
                     self.threshold = msmts["threshold"]
                 if not np.isnan(msmts["threshold_lower"]):
-                    self.threshold_upper = msmts["threshold_lower"]
+                    self.threshold_lower = msmts["threshold_lower"]
                 if not np.isnan(msmts["threshold_upper"]):
                     self.threshold_upper = msmts["threshold_upper"]
                 self.threshold_initialized = True
