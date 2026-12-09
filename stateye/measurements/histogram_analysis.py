@@ -30,7 +30,9 @@ def nrz_histogram_analysis(
 ) -> dict:
     sargs = {
         "hd": np.sum(hist_data, axis=2),
-        "bathtub": bathtub,
+        # The bathtub has one layer per threshold (nx, ny, num_thresholds), and
+        # NRZ has a single threshold
+        "bathtub": bathtub[:, :, 0],
         "ymin": ymin,
         "ymax": ymax,
         "dx": dx,
