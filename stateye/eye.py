@@ -1,7 +1,7 @@
 import numpy as np
 from abc import abstractmethod
 import h5py
-from colorama import Fore, Style
+import warnings
 from .xiaolin_wu import quick_draw
 from .measurements.waveform_analysis import nrz_waveform_analysis, pam4_waveform_analysis
 from .measurements.histogram_analysis import nrz_histogram_analysis, pam4_histogram_analysis
@@ -11,7 +11,7 @@ import matplotlib
 from typing import Optional, List, Callable, Dict
 from scipy.interpolate import interp1d
 from scipy.ndimage import convolve1d
-from .measurement_names import MEASUREMENTS, MEASUREMENT_COUNTS
+from .measurement_names import MEASUREMENTS
 from .metadata_names import METADATA
 from .units import ureg
 import copy
@@ -912,121 +912,75 @@ class Eye:
 
     def __create_hdf5_dataset(self) -> None:
         """
-        Initialize the eye diagram dataset
+        Create (or truncate) the hdf5 file that the eye is dumped to
         """
-        f = h5py.File(self.hdf5_path, "w")
-
-        f.create_dataset(
-            "eye",
-            (self.nx, self.ny, self.nz),
-            dtype=np.double,
-            compression="gzip",
-        )
-        for array_name in ["bathtub", "raw_bathtub"]:
-            f.create_dataset(
-                array_name,
-                (self.nx, self.ny),
-                dtype=np.double,
-                compression="gzip",
-            )
-        meta = f.create_group("metadata")
-        for mv in METADATA:
-            meta.create_dataset(mv, data=getattr(self, mv))
-        f.create_group("measurements")
-        f.create_group("measurement_counts")
-        f.close()
+        with h5py.File(self.hdf5_path, "w"):
+            pass
 
     def dump_hdf5_dataset(self) -> None:
         """
-        Save contents of eye to disk
+        Save contents of eye to disk, replacing whatever the file held before
         """
-        f = h5py.File(self.hdf5_path, "r+")
-        f["eye"][:] = self.hist_data
-        f["bathtub"][:] = self.bathtub
-        f["raw_bathtub"][:] = self.raw_bathtub
-        for mv in METADATA:
-            f["metadata"][mv][()] = getattr(self, mv)
-        for mname, (_type, _) in MEASUREMENTS.items():
-            if mname not in self.__msmts.keys():
-                continue
-            if mname not in f["measurements"]:
-                f["measurements"].create_dataset(mname, data=self.__msmts[mname])
-            else:
-                if (_type == np.ndarray) or (_type == list):
-                    f["measurements"][mname][:] = self.__msmts[mname]
-                elif _type == float:
-                    f["measurements"][mname][()] = self.__msmts[mname]
-                else:
-                    raise ValueError(f"{_type} types not implemented yet.")
-        for mname, (_type, dir) in MEASUREMENT_COUNTS.items():
-            if mname not in self.__msmt_counts.keys():
-                continue
-            if mname not in f["measurement_counts"]:
-                f["measurement_counts"].create_dataset(
-                    mname, data=self.__msmt_counts[mname]
-                )
-            else:
-                if _type == list:
-                    f["measurement_counts"][mname][:] = self.__msmt_counts[mname]
-                elif _type == int:
-                    f["measurement_counts"][mname][()] = self.__msmt_counts[mname]
-                else:
-                    raise ValueError(f"{_type} types not implemented yet.")
-        f.close()
+        with h5py.File(self.hdf5_path, "w") as f:
+            f.create_dataset("eye", data=self.hist_data, compression="gzip")
+            f.create_dataset("bathtub", data=self.bathtub, compression="gzip")
+            f.create_dataset("raw_bathtub", data=self.raw_bathtub, compression="gzip")
+            meta = f.create_group("metadata")
+            for mv in METADATA:
+                meta.create_dataset(mv, data=getattr(self, mv))
+            msmts = f.create_group("measurements")
+            for mname, value in self.__msmts.items():
+                msmts.create_dataset(mname, data=value)
+            msmt_counts = f.create_group("measurement_counts")
+            for mname, value in self.__msmt_counts.items():
+                msmt_counts.create_dataset(mname, data=value)
 
     def load_hdf5_dataset(self, filename: str = "none") -> None:
         if filename == "none":
             filename = self.hdf5_path
-        f = h5py.File(filename, "r")
-        self.hist_data = np.array(f["eye"][:])
-        self.bathtub = np.array(f["bathtub"][:])
-        self.raw_bathtub = np.array(f["raw_bathtub"][:])
-        for mv in METADATA:
-            if isinstance(f["metadata"][mv][()], bytes):
-                setattr(self, mv, f["metadata"][mv][()].decode("utf-8"))
-            else:
-                setattr(self, mv, f["metadata"][mv][()])
-        for mname, (_type, _) in MEASUREMENTS.items():
-            try:
-                if (_type == np.ndarray) or (_type == list):
-                    self.__msmts.update({mname: f["measurements"][mname][:]})
-                elif _type == float:
-                    self.__msmts.update({mname: f["measurements"][mname][()]})
+        with h5py.File(filename, "r") as f:
+            self.hist_data = np.array(f["eye"][:])
+            self.bathtub = np.array(f["bathtub"][:])
+            self.raw_bathtub = np.array(f["raw_bathtub"][:])
+            for mv in METADATA:
+                if mv not in f["metadata"]:
+                    warnings.warn(f"'{mv}' is not in the hdf5 file ({filename}), so it keeps its current value.")
+                    continue
+                value = f["metadata"][mv][()]
+                if isinstance(value, bytes):
+                    value = value.decode("utf-8")
+                elif isinstance(getattr(self, mv, None), list):
+                    value = value.tolist()
+                setattr(self, mv, value)
+            for mname, dset in f["measurements"].items():
+                value = dset[()]
+                if MEASUREMENTS.get(mname, (float,))[0] is list:
+                    self.__msmts[mname] = value.tolist()
                 else:
-                    raise ValueError(f"{_type} types not implemented yet.")
-            except KeyError:
-                print(
-                    Fore.RED
-                    + Style.BRIGHT
-                    + f"Warning! Tried to load in parameter {mname}, but it didn't"
-                    + f"exist in the hdf5 file ({filename}). Skipping for now."
-                    + Style.RESET_ALL
-                )
-        for mname, (_type, _) in MEASUREMENT_COUNTS.items():
-            try:
-                if _type == int:
-                    self.__msmt_counts.update(
-                        {mname: f["measurement_counts"][mname][()]}
-                    )
-                elif _type == list:
-                    self.__msmt_counts.update(
-                        {mname: f["measurement_counts"][mname][:]}
-                    )
-                else:
-                    raise ValueError(f"{_type} types not implemented yet.")
-            except KeyError:
-                print(
-                    Fore.RED
-                    + Style.BRIGHT
-                    + f"Warning! Tried to load in measurement_counts {mname}, but it didn't"
-                    + f"exist in the hdf5 file ({filename}). Skipping for now."
-                    + Style.RESET_ALL
-                )
+                    self.__msmts[mname] = float(value)
+            for mname, dset in f["measurement_counts"].items():
+                value = dset[()]
+                self.__msmt_counts[mname] = value if np.ndim(value) > 0 else int(value)
+
+        # Files written before the bathtub had one layer per threshold
+        if self.bathtub.ndim == 2:
+            self.bathtub = self.bathtub[:, :, np.newaxis]
+            self.raw_bathtub = self.raw_bathtub[:, :, np.newaxis]
+
+        # Everything that __init__ derives from the values just loaded
+        self.nz = self.hist_data.shape[2]
+        self.filter_width = self.filter_bits_before + self.filter_bits_after + 1
+        self.data_patterns = [
+            list(fb) + [v] + list(fa) for fb, v, fa in zip(self.d_lev_fbefore, self.d_lev_values, self.d_lev_fafter)
+        ]
+        self.x_axis = np.arange(0, self.period, self.dx)
+        self.__compute_histogram_analysis = False
         self.initialized = True
 
     def save_copy(self, filepath: str) -> None:
         original_path = self.hdf5_path
         self.hdf5_path = filepath
-        self.__create_hdf5_dataset()
-        self.dump_hdf5_dataset()
-        self.hdf5_path = original_path  # reset
+        try:
+            self.dump_hdf5_dataset()
+        finally:
+            self.hdf5_path = original_path  # reset
