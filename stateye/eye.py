@@ -417,13 +417,23 @@ class Eye:
         self.__compute_histogram_analysis = True
 
     def scale_eye(self, gain: float) -> None:
+        """Multiply the vertical axis of the eye, and everything measured along it, by `gain`."""
+        if not gain > 0:
+            raise ValueError(f"gain must be positive.  Got: {gain}")
         self.y_axis *= gain
         self.ymin *= gain
         self.ymax *= gain
         self.dy *= gain
         self.ymin_plot *= gain
         self.ymax_plot *= gain
+        self.threshold_lower *= gain
         self.threshold *= gain
+        self.threshold_upper *= gain
+
+        # Levels, OMA, etc. come from the waveforms and are not recomputed from the histogram
+        for mname, (_, direction) in MEASUREMENTS.items():
+            if direction == "y" and mname in self.__msmts:
+                self.__msmts[mname] = (np.asarray(self.__msmts[mname]) * gain).tolist()
 
         self.__compute_histogram_analysis = True
 
