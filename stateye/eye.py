@@ -368,11 +368,13 @@ class Eye:
                 data_values[i : i + self.filter_width]
             )
 
-        self.pattern_indices, self.pattern_counts = np.unique(pattern_indices, return_counts=True)
-        # remove the -1 values (samples not added to histogram), if there are any
-        _keep = self.pattern_indices != -1
-        self.pattern_indices = self.pattern_indices[_keep]
-        self.pattern_counts = self.pattern_counts[_keep]
+        # Add this waveform's symbols to the running count of each pattern.  The
+        # -1 values (samples not added to the histogram) are left out.
+        _totals = np.zeros(self.nz, dtype=int)
+        _totals[np.asarray(self.pattern_indices, dtype=int)] = self.pattern_counts
+        _totals += np.bincount(pattern_indices[pattern_indices != -1], minlength=self.nz)
+        self.pattern_indices = np.flatnonzero(_totals)
+        self.pattern_counts = _totals[self.pattern_indices]
 
         assert self.hist_data.flags["C_CONTIGUOUS"]
         # Draw points on the histogram grid
