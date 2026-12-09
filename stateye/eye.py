@@ -387,6 +387,36 @@ class Eye:
             self.hist_data,
         )
 
+    def __sampled_kernel(
+        self,
+        offsets: np.ndarray,
+        distribution: np.ndarray,
+        step: float,
+        max_half_width: int,
+    ) -> np.ndarray:
+        """Returns the convolution kernel, on a grid of spacing `step`, for a
+        distribution of offsets (noise or jitter).
+
+        The offsets are relative to each sample of the eye, so the kernel is
+        centered on zero offset whatever range `offsets` covers: element
+        `i` holds the probability of an offset of `(i - len(kernel) // 2) * step`.
+        """
+        # Sample the distribution through its inverse CDF: one point per bit,
+        # at evenly spaced quantiles, so that the kernel reaches as far into the
+        # tails as that many bits would and is the same on every call.
+        # The CDF at each offset counts half of that offset's own probability
+        # (counting all of it would shift everything down by half a step of `offsets`).
+        probability = np.asarray(distribution, dtype=float) / np.sum(distribution)
+        cdf = np.cumsum(probability) - 0.5 * probability
+        cdf_inv_func = interp1d(cdf, offsets, bounds_error=False, fill_value=(min(offsets), max(offsets)))
+        pts = cdf_inv_func((np.arange(self.num_bits) + 0.5) / self.num_bits)
+
+        # Offsets beyond the size of the grid leave the histogram anyway
+        half_width = min(int(np.ceil(np.max(np.abs(pts)) / step)), max_half_width)
+        bin_edges = (np.arange(-half_width, half_width + 2) - 0.5) * step
+        kernel, _ = np.histogram(pts, bins=bin_edges)
+        return kernel / len(pts)
+
     def add_vertical_noise(
         self,
         noise_distribution: np.ndarray,
@@ -397,23 +427,7 @@ class Eye:
         direction.
         """
         yv = ureg.Quantity(y_values, y_values_unit).m_as(self.y_units)
-        # Interpolate the CDF onto the same y-grid
-        cdf = np.cumsum(noise_distribution / np.sum(noise_distribution))
-        cdf_inv_func = interp1d(
-            cdf, yv, bounds_error=False, fill_value=(min(yv), max(yv))
-        )
-        # Then use the inverse to sample points with this noise: one per bit, at
-        # evenly spaced quantiles, so that the kernel reaches as far into the
-        # tails as that many bits would and is the same on every call.
-        pts = cdf_inv_func((np.arange(self.num_bits) + 0.5) / self.num_bits)
-        minyv = max(min(yv), self.ymin)
-        maxyv = min(max(yv), self.ymax)
-        noise_kernel, _ = np.histogram(
-            pts,
-            bins=np.arange(minyv - 0.5 * self.dy, maxyv + 1.5 * self.dy, self.dy),
-        )
-        noise_kernel = noise_kernel.astype(float)
-        noise_kernel[np.nonzero(noise_kernel)] /= np.sum(noise_kernel)
+        noise_kernel = self.__sampled_kernel(yv, noise_distribution, self.dy, self.ny)
 
         # Convolve the sampled vertical noise kernel with the eye histogram.
         # Unlike the time axis, the vertical axis is not periodic: whatever is
@@ -447,20 +461,7 @@ class Eye:
         self, jitter_times_psec: np.ndarray, jitter_distribution_values: np.ndarray
     ) -> None:
         jt = ureg.Quantity(jitter_times_psec, "psec").m_as(self.x_units)
-
-        cdf = np.cumsum(jitter_distribution_values / np.sum(jitter_distribution_values))
-        cdf_inv_func = interp1d(
-            cdf, jt, bounds_error=False, fill_value=(min(jt), max(jt))
-        )
-        # Then use the inverse to sample points with this jitter (one per bit,
-        # at evenly spaced quantiles, as in add_vertical_noise)
-        pts = cdf_inv_func((np.arange(self.num_bits) + 0.5) / self.num_bits)
-        jitter_kernel, _ = np.histogram(
-            pts,
-            bins=np.arange(min(jt) - 1.0 * self.dx, max(jt) + 1.0 * self.dx, self.dx),
-        )
-        jitter_kernel = jitter_kernel.astype(float)
-        jitter_kernel[np.nonzero(jitter_kernel)] /= np.sum(jitter_kernel)
+        jitter_kernel = self.__sampled_kernel(jt, jitter_distribution_values, self.dx, self.nx)
 
         # Convolve the jitter kernel with the eye histogram
         self.hist_data = convolve1d(self.hist_data, jitter_kernel, axis=0, mode="wrap")
