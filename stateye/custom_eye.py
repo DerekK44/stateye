@@ -21,8 +21,13 @@ class CustomEye(Eye):
         num_bits_to_filter_on_after: Optional[int] = None,
     ):
         # Establish modulation-format dependent filter defaults
+        # (the same defaults as IdealEye)
         if (num_bits_to_filter_on_before is None) and (format == "NRZ"):
             num_bits_to_filter_on_before = 3
+        if (num_bits_to_filter_on_after is None) and (format == "NRZ"):
+            num_bits_to_filter_on_after = 1
+        if (num_bits_to_filter_on_before is None) and (format == "PAM4"):
+            num_bits_to_filter_on_before = 1
         if (num_bits_to_filter_on_after is None) and (format == "PAM4"):
             num_bits_to_filter_on_after = 1
 
