@@ -64,3 +64,25 @@ def test_vertical_bathtub_with_empty_slices():
         # The phases with the empty slice only lose that slice's errors
         assert np.all(bathtub[-2:] <= full_bathtub[-2:])
         assert np.all(raw_bathtub[-2:] <= full_raw_bathtub[-2:])
+
+
+def test_q_scale_fit_does_not_depend_on_rounding_of_the_last_cdf_point():
+    """
+    The fitted tail depends on the shape of the histogram only, so apart from
+    its overall scale it is the same for every transition density.  (The last
+    CDF point used to enter the fit, as a far outlier, whenever rounding left
+    it one bit short of rho_t.)
+    """
+    import numpy as np
+    from stateye.measurements.bathtub import q_scale_fit
+
+    rng = np.random.default_rng(0)
+    y = np.linspace(-1, 1, 400)
+    hist1d = np.histogram(rng.normal(0.2, 0.1, 500), bins=np.append(y, y[-1] + y[1] - y[0]))[0].astype(float)
+
+    reference = q_scale_fit(input_scale=y, hist1d=hist1d, rho_t=1.0, mean_shift=0)
+    for count in range(150, 250):
+        for total in (5993, 5994, 5995, 5996):
+            rho_t = count / total
+            ber = q_scale_fit(input_scale=y, hist1d=hist1d, rho_t=rho_t, mean_shift=0)
+            assert np.allclose(ber / rho_t, reference, rtol=1e-6, atol=1e-12), (count, total)

@@ -144,7 +144,11 @@ def q_scale_fit(
     mask = np.nonzero(hist1d)
     scale = input_scale[mask]
     cdf = np.cumsum(hist1d[mask])
-    cdf *= rho_t / np.max(cdf)
+    cdf *= rho_t / cdf[-1]
+    # The last point is the whole distribution: it has no finite q-value and is
+    # left out of the fit below.  Rounding in the line above can leave it one
+    # bit short of rho_t, which would turn it into a q ~ -8 outlier instead.
+    cdf[-1] = rho_t
 
     qv = to_q_scale(cdf, rho_t=0.5 * rho_t)
 
