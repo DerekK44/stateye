@@ -362,17 +362,17 @@ class Eye:
                     return 0
         data_values = [determine_bit(sv) for sv in sampling_values]
         pattern_indices = -1 * np.ones(len(sampling_times), dtype=int)
-        for i in range(len(pattern_indices) - self.filter_width):
+        for i in range(len(pattern_indices) - self.filter_width + 1):
             data_idx = i + self.filter_bits_before
             pattern_indices[data_idx] = self.data_patterns.index(
                 data_values[i : i + self.filter_width]
             )
 
         self.pattern_indices, self.pattern_counts = np.unique(pattern_indices, return_counts=True)
-        # remove the -1 values (samples not added to histogram)
-        _idx = np.where(self.pattern_indices == -1)
-        self.pattern_indices = np.delete(self.pattern_indices, _idx[0][0])
-        self.pattern_counts = np.delete(self.pattern_counts, _idx[0][0])
+        # remove the -1 values (samples not added to histogram), if there are any
+        _keep = self.pattern_indices != -1
+        self.pattern_indices = self.pattern_indices[_keep]
+        self.pattern_counts = self.pattern_counts[_keep]
 
         assert self.hist_data.flags["C_CONTIGUOUS"]
         # Draw points on the histogram grid
