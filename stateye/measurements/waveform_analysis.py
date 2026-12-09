@@ -388,13 +388,15 @@ def compute_oma_outer(
 
 
 def get_contiguous_segments(matches):
-    segment_start, segment_stop = [], []
-    for i, _ in enumerate(matches[1:-1]):
-        if matches[i-1]==False and matches[i]==True:
-            segment_start += [i]
-        if matches[i]==True and matches[i+1]==False:
-            segment_stop += [i]
-    return segment_start, segment_stop, min([len(segment_start), len(segment_stop)])
+    """
+    Returns the first and last index of every run of consecutive matches, and
+    the number of runs.
+    """
+    padded = np.concatenate(([False], np.asarray(matches, dtype=bool), [False]))
+    edges = np.diff(padded.astype(np.int8))
+    segment_start = np.flatnonzero(edges == 1)
+    segment_stop = np.flatnonzero(edges == -1) - 1
+    return segment_start.tolist(), segment_stop.tolist(), len(segment_start)
     
 
 @timer
