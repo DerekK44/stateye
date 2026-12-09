@@ -671,17 +671,13 @@ class Eye:
         hist[hist < 1e-1] = 1e-2
 
         if not bw:
-            _cmap = copy.copy(
-                matplotlib.cm.get_cmap(cmap),
-            )  # was "coolwarm" before
-            _cmap.set_under("k")
+            _cmap = plt.get_cmap(cmap).with_extremes(under="k")
             if vmax is not None:
                 norm = matplotlib.colors.Normalize(vmin=0.1, vmax=vmax)
             else:
                 norm = matplotlib.colors.Normalize(vmin=0.1)
         else:
-            _cmap = copy.copy(matplotlib.cm.get_cmap("Greys"))
-            _cmap.set_under("w")
+            _cmap = plt.get_cmap("Greys").with_extremes(under="w")
             norm = matplotlib.colors.LogNorm(vmax=1.0)
 
         fig = plt.figure(figsize=(10, 5))
@@ -746,8 +742,7 @@ class Eye:
         # Run hist analysis (if it hasn't run already)
         _ = self.get_measurements()
 
-        _cmap = copy.copy(matplotlib.cm.get_cmap("inferno"))  # was "coolwarm" before
-        _cmap.set_under("k")
+        _cmap = plt.get_cmap("inferno").with_extremes(under="k")
         norm = matplotlib.colors.LogNorm(vmin=1e-15)
 
         fig = plt.figure(figsize=(10, 5))
