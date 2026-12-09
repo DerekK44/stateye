@@ -76,7 +76,6 @@ def test_loaded_eye_behaves_like_the_original(tmp_path, format):
     more = make_waveform(format, seed=2)
     for e in (eye, eye2):
         e.add_data(more, "mV")
-        np.random.seed(7)  # the jitter kernel is built from random samples
         e.add_random_jitter(0.5, "psec")
         e.get_measurements()
         e.plot(show=False, pattern=e.data_patterns[3])

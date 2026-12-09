@@ -402,8 +402,10 @@ class Eye:
         cdf_inv_func = interp1d(
             cdf, yv, bounds_error=False, fill_value=(min(yv), max(yv))
         )
-        pts = cdf_inv_func(np.random.rand(self.num_bits))
-        # Then use the inverse to sample points with this noise
+        # Then use the inverse to sample points with this noise: one per bit, at
+        # evenly spaced quantiles, so that the kernel reaches as far into the
+        # tails as that many bits would and is the same on every call.
+        pts = cdf_inv_func((np.arange(self.num_bits) + 0.5) / self.num_bits)
         minyv = max(min(yv), self.ymin)
         maxyv = min(max(yv), self.ymax)
         noise_kernel, _ = np.histogram(
@@ -413,8 +415,10 @@ class Eye:
         noise_kernel = noise_kernel.astype(float)
         noise_kernel[np.nonzero(noise_kernel)] /= np.sum(noise_kernel)
 
-        # Convolve the sampled vertical noise kernel with the eye histogram
-        self.hist_data = convolve1d(self.hist_data, noise_kernel, axis=1, mode="wrap")
+        # Convolve the sampled vertical noise kernel with the eye histogram.
+        # Unlike the time axis, the vertical axis is not periodic: whatever is
+        # pushed past the top or bottom of the grid is lost, not wrapped around.
+        self.hist_data = convolve1d(self.hist_data, noise_kernel, axis=1, mode="constant", cval=0.0)
 
         self.__compute_histogram_analysis = True
 
@@ -448,8 +452,9 @@ class Eye:
         cdf_inv_func = interp1d(
             cdf, jt, bounds_error=False, fill_value=(min(jt), max(jt))
         )
-        pts = cdf_inv_func(np.random.rand(self.num_bits))
-        # Then use the inverse to sample points with this noise
+        # Then use the inverse to sample points with this jitter (one per bit,
+        # at evenly spaced quantiles, as in add_vertical_noise)
+        pts = cdf_inv_func((np.arange(self.num_bits) + 0.5) / self.num_bits)
         jitter_kernel, _ = np.histogram(
             pts,
             bins=np.arange(min(jt) - 1.0 * self.dx, max(jt) + 1.0 * self.dx, self.dx),
