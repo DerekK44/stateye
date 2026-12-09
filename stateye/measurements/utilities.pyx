@@ -76,7 +76,7 @@ cpdef long[:] filter(
 	cdef cnp.ndarray[cnp.int_t, ndim=1] matches = np.zeros(n, dtype=int)
 	cdef bint match
 
-	for i in range(n - (nb + na + 1)):
+	for i in range(n - (nb + na + 1) + 1):
 		match = True
 		for j in range(nb + na + 1):
 			if data[i+j] != filter[j]:
@@ -154,7 +154,7 @@ cpdef tuple compute_overshoot(
 	double[:] y,
 	double period,
 ):
-	cdef int num_edges = np.sum(pattern_matches)
+	cdef int num_edges = 0
 	cdef long i, start_i, end_i
 	cdef long n = len(pattern_matches)
 	cdef double peak_time = 0.0
@@ -173,6 +173,7 @@ cpdef tuple compute_overshoot(
 			t_p -= (<double>i) * period
 			peak_time += t_p
 			peak_value += y[start_i : end_i][idx_max]
+			num_edges += 1
 
 	if num_edges == 0:
 		return np.nan, np.nan, 0.0
@@ -189,7 +190,7 @@ cpdef tuple compute_undershoot(
 	double[:] y,
 	double period,
 ):
-	cdef int num_edges = np.sum(pattern_matches)
+	cdef int num_edges = 0
 	cdef long i, start_i, end_i
 	cdef long n = len(pattern_matches)
 	cdef double peak_time = 0.0
@@ -208,6 +209,7 @@ cpdef tuple compute_undershoot(
 			t_p -= (<double>i) * period
 			peak_time += t_p
 			peak_value += y[start_i : end_i][idx_min]
+			num_edges += 1
 
 	if num_edges == 0:
 		return np.nan, np.nan, 0.0
