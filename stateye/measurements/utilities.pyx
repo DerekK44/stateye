@@ -72,8 +72,9 @@ cpdef long[:] filter(
 	cdef long n = len(data)
 	cdef long i
 	cdef long j
-	cdef cnp.ndarray[cnp.int_t, ndim=1] filter = np.concatenate([fbefore, [value], fafter], dtype=int)
-	cdef cnp.ndarray[cnp.int_t, ndim=1] matches = np.zeros(n, dtype=int)
+	# "l" is the C long, whatever its width on this platform and NumPy version
+	cdef long[::1] filter = np.concatenate([fbefore, [value], fafter]).astype("l")
+	cdef long[::1] matches = np.zeros(n, dtype="l")
 	cdef bint match
 
 	for i in range(n - (nb + na + 1) + 1):

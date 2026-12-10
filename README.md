@@ -60,27 +60,16 @@ A second type of eye called a `CustomEye` behaves identically to `IdealEye`, exc
 
 ## Installation
 
-Currently tested on Python 3.8.
+Tested on Python 3.11 to 3.13, with NumPy 1.26 and NumPy 2.
 
-Installation is performed in the following steps:
-
-1) Clone the repo.
-2) Make sure Cython is installed.  If not, run
+Clone the repo, then install `stateye` from the project folder:
 
 ```bash
-pip install Cython
+pip install .
 ```
 
-3) Install the required libraries:
-
-```bash
-pip install -r requirements.txt
-```
-
-4) Install `stateye` by navigating to the project folder and running
-```bash
-python setup.py install
-```
+This builds the Cython extensions, so a C++ compiler is needed.  Cython and
+NumPy are fetched automatically for the build (see `pyproject.toml`).
 
 If you'd like to test that the library can be installed, you can do an inplace
 build of the Cython files and run the unit tests

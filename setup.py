@@ -1,7 +1,6 @@
 import os
 import numpy
-from setuptools import find_packages, setup
-from distutils.extension import Extension
+from setuptools import Extension, find_packages, setup
 from Cython.Build import cythonize
 
 # Get README
@@ -30,6 +29,7 @@ for name, source in cython_files:
             include_dirs=[numpy.get_include()],
             language="c++",
             extra_compile_args=["-ffast-math"],
+            define_macros=[("NPY_NO_DEPRECATED_API", "NPY_1_7_API_VERSION")],
         )
     )
 
@@ -52,7 +52,7 @@ setup(
         "Operating System :: OS Independent",
     ],
     install_requires=requirements,
-    python_requires=">=3.6",
+    python_requires=">=3.9",
     ext_modules=cythonize(
         extensions, annotate=True
     ),  # annotate can be set to False to suppress cython HTMLs
