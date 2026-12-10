@@ -48,4 +48,5 @@ cache-keys = [
     { file = "pyproject.toml" },
     { file = "setup.py" },
     { file = "stateye/**/*.pyx" },
+    { file = "stateye/version.py" },
 ]
