@@ -45,7 +45,7 @@ class CustomEye(Eye):
             num_bits_to_filter_on_before=num_bits_to_filter_on_before,
             num_bits_to_filter_on_after=num_bits_to_filter_on_after,
         )
-        self.__time = None
+        self.__next_start_time = 0.0  # where the next waveform starts
 
     @Eye.init_check
     def add_data(
@@ -56,10 +56,9 @@ class CustomEye(Eye):
         sampling_times_units: str,
     ) -> None:
         wvf_array = self.convert_to_default_units(wvf, wvf_units)
-        if self.__time is None:
-            self.__time = np.arange(len(wvf_array)) * self.dt
-        else:
-            self.__time += len(wvf_array) * self.dt
+        # Time carries on from one waveform to the next: each waveform starts
+        # where the previous one ended.
+        time = self.__next_start_time + np.arange(len(wvf_array)) * self.dt
 
         st = ureg.Quantity(sampling_times, sampling_times_units)
         st = st.m_as(self.x_units)
@@ -73,18 +72,19 @@ class CustomEye(Eye):
                 + Style.RESET_ALL
             )
 
-        if (np.max(st) > np.max(self.__time)) or (np.min(st) < np.min(self.__time)):
+        if (np.max(st) > time[-1]) or (np.min(st) < time[0]):
             raise ValueError(
                 "Warning! Cannot have sampling times out of time range"
-                f" {np.min(self.__time)} - {np.max(self.__time)}.\n"
+                f" {time[0]} - {time[-1]}.\n"
                 f"Input sampling times min/max was {np.min(st)}/{np.max(st)}"
             )
 
         self.process_data(
             wvf=wvf_array,
-            time=self.__time,
+            time=time,
             sampling_times=st,
         )
+        self.__next_start_time += len(wvf_array) * self.dt
 
     def are_times_normally_distributed(self, st: np.ndarray, period: float) -> bool:
         # take circular average
