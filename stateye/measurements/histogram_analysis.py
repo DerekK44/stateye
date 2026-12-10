@@ -290,6 +290,18 @@ def solve_noise_sigma(
     return brentq(residual, grid[i], grid[i + 1], xtol=1e-12, rtol=1e-10), "ok"
 
 
+def columns_in_window(ui: np.ndarray, center: float, width: float) -> np.ndarray:
+    """
+    Returns a mask of the histogram columns whose time (in UI) lies within
+    `width` of `center`.  A histogram too coarse to have a column inside the
+    window uses the single column nearest to its center.
+    """
+    mask = (ui < (center + width / 2)) & (ui > (center - width / 2))
+    if not np.any(mask):
+        mask[np.argmin(np.abs(ui - center))] = True
+    return mask
+
+
 @timer
 def compute_tdec_r(
     d: dict, 
@@ -310,7 +322,6 @@ def compute_tdec_r(
     # diagram crossing times.  This function is only executed if the sampling_offset_mode
     # is set to "half_ui".
     ui = d["x"] / (max(d["x"]) + d["dx"])
-    idx = np.arange(len(ui))
     W = 0.04
     Pavg = msmts["average"]
 
@@ -324,9 +335,8 @@ def compute_tdec_r(
     # and vertically above & below Pavg.
     for side, hp in zip(("left", "right"), (0.4, 0.6)):
         for half, hist_half in zip(halves, hist_halves):
-            mask = (ui < (hp+W/2)) & (ui > (hp-W/2))
-            idx1, idx2 = idx[1:][np.diff(mask)]
-            hist[side+"_"+half] = np.sum(hist_half[idx1:idx2, :], axis=0)
+            mask = columns_in_window(ui, hp, W)
+            hist[side+"_"+half] = np.sum(hist_half[mask, :], axis=0)
 
         # Compute the values of sigma such that we satisfy Eq. (95-2) and the 
         # BER is equal to TARGET_BER
@@ -371,7 +381,6 @@ def compute_tdecq_r(
     # diagram crossing times.  This function is only executed if the sampling_offset_mode
     # is set to "half_ui".
     ui = d["x"] / (max(d["x"]) + d["dx"])
-    idx = np.arange(len(ui))
     W = 0.04
     Pth1 = msmts["average"] - oma/3
     Pth2 = msmts["average"]
@@ -383,9 +392,8 @@ def compute_tdecq_r(
     # Grab the 8x vertical histograms, between 0.45 and 0.55 UI (with width of 0.04 UI),
     # and vertically on segments divided by Pth1, Pth2, Pth3
     for side, hp in zip(("left", "right"), (0.45, 0.55)):
-        mask = (ui < (hp+W/2)) & (ui > (hp-W/2))
-        idx1, idx2 = idx[1:][np.diff(mask)]
-        hist["F_"+side] = np.sum(d["hd"][idx1:idx2, :], axis=0)
+        mask = columns_in_window(ui, hp, W)
+        hist["F_"+side] = np.sum(d["hd"][mask, :], axis=0)
 
     # Normalize the histograms, so that for each side the sum of all samples is = 1.
     # 802.3 defines the two "sides", the left and right as F_L and F_R.
