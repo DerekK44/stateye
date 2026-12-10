@@ -60,6 +60,18 @@ def quick_draw(
 				zi=patterns[bit_idx],
 			)
 
+cdef inline long clip_row(long yi, long ny):
+	"""
+	Row of the histogram that a y pixel is drawn on.  Values above or below the
+	histogram's range go on its top or bottom row (they saturate), so that they
+	stay on the correct side of every threshold.
+	"""
+	if yi < 0:
+		return 0
+	if yi > ny - 1:
+		return ny - 1
+	return yi
+
 # @cython.cdivision(True)
 # @cython.boundscheck(False)
 cpdef void draw_line(
@@ -74,6 +86,10 @@ cpdef void draw_line(
 ):
 	"""
 	Assumes that all input values are in "grid" units.
+
+	The time (x) direction is periodic, so columns wrap around.  The amplitude
+	(y) direction is not: anything outside of the histogram is drawn on its
+	first or last row.
 	"""
 	cdef bint steep = abs(y1 - y0) > abs(x1 - x0)
 	cdef long n
@@ -120,15 +136,15 @@ cpdef void draw_line(
 		c_rfp = 1 - c_fp
 		if steep:
 			xi = ypxl1 % nx
-			yi = xpxl1 % ny
+			yi = clip_row(xpxl1, ny)
 			hist_data[xi, yi, zi] += c_rfp * xgap
 			xi = (ypxl1 + 1) % nx
 			hist_data[xi, yi, zi] += c_fp * xgap
 		else:
 			xi = xpxl1 % nx
-			yi = ypxl1 % ny
+			yi = clip_row(ypxl1, ny)
 			hist_data[xi, yi, zi] += c_rfp * xgap
-			yi = (ypxl1 + 1) % ny
+			yi = clip_row(ypxl1 + 1, ny)
 			hist_data[xi, yi, zi] += c_fp * xgap
 
 		intery = yend + gradient # first y-intersection for the main loop
@@ -143,15 +159,15 @@ cpdef void draw_line(
 		c_rfp = 1 - c_fp
 		if steep:
 			xi = ypxl2 % nx
-			yi = xpxl2 % ny
+			yi = clip_row(xpxl2, ny)
 			hist_data[xi, yi, zi] += c_rfp * xgap
 			xi = (ypxl2 + 1) % nx
 			hist_data[xi, yi, zi] += c_fp * xgap
 		else:
 			xi = xpxl2 % nx
-			yi = ypxl2 % ny
+			yi = clip_row(ypxl2, ny)
 			hist_data[xi, yi, zi] += c_rfp * xgap
-			yi = (ypxl2 + 1) % ny
+			yi = clip_row(ypxl2 + 1, ny)
 			hist_data[xi, yi, zi] += c_fp * xgap
 
 		# Main loop
@@ -160,7 +176,7 @@ cpdef void draw_line(
 				c_fp = intery - floor(intery)				# Fractional part of intery (e.g. 0.3 if 2.3)
 				c_rfp = 1 - c_fp							# Upper fractional part of intery (e.g. 0.7 if 2.3)
 				xi = <long>floor(intery) % nx
-				yi = k % ny
+				yi = clip_row(k, ny)
 				hist_data[xi, yi, zi] += c_rfp
 				xi = (<long>floor(intery) + 1) % nx
 				hist_data[xi, yi, zi] += c_fp
@@ -170,8 +186,8 @@ cpdef void draw_line(
 				c_fp = intery - floor(intery)				# Fractional part of intery (e.g. 0.3 if 2.3)
 				c_rfp = 1 - c_fp							# Upper fractional part of intery (e.g. 0.7 if 2.3)
 				xi = k % nx
-				yi = <long>floor(intery) % ny
+				yi = clip_row(<long>floor(intery), ny)
 				hist_data[xi, yi, zi] += c_rfp
-				yi = (<long>floor(intery) + 1) % ny
+				yi = clip_row(<long>floor(intery) + 1, ny)
 				hist_data[xi, yi, zi] += c_fp
 				intery = intery + gradient

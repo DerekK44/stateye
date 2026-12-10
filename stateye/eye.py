@@ -320,6 +320,17 @@ class Eye:
         Update the histogram array with the provided waveform.
         """
 
+        # The histogram's vertical range was fixed by the first waveform.
+        # Samples outside of it are drawn on its top or bottom row.
+        num_outside = np.count_nonzero((wvf < self.ymin) | (wvf > self.ymax))
+        if num_outside > 0:
+            warnings.warn(
+                f"{num_outside} of {len(wvf)} samples lie outside the eye's vertical "
+                f"range [{self.ymin:.4g}, {self.ymax:.4g}] {self.y_units}, which was set by "
+                "the first waveform added.  They are drawn on the top or bottom row "
+                "of the histogram.  Increase 'scale_y' to widen the range."
+            )
+
         # Convert waveform to grid units
         wvf_grid = self.__to_y_grid(wvf)
         time_grid = self.__to_x_grid(time)
