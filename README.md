@@ -62,47 +62,59 @@ A second type of eye called a `CustomEye` behaves identically to `IdealEye`, exc
 
 Tested on Python 3.11 to 3.13, with NumPy 1.26 and NumPy 2.
 
-Clone the repo, then install `stateye` from the project folder:
+`stateye` contains Cython extensions that are compiled when it is installed, so
+a C++ compiler is needed (on a Mac, the Xcode command line tools:
+`xcode-select --install`).  Cython and NumPy are fetched automatically for the
+build.
+
+### With uv (recommended)
+
+Clone the repo, then from the project folder:
+
+```bash
+uv sync
+```
+
+This creates a virtual environment in `.venv`, builds the extensions and
+installs `stateye` with its dependencies, at the versions pinned in `uv.lock`.
+Run anything inside that environment with `uv run`:
+
+```bash
+uv run python my_script.py
+```
+
+To use `stateye` from another uv project, add it by path (or by git URL):
+
+```bash
+uv add /path/to/stateye
+```
+
+### With pip
+
+Clone the repo, then from the project folder:
 
 ```bash
 pip install .
 ```
 
-This builds the Cython extensions, so a C++ compiler is needed.  Cython and
-NumPy are fetched automatically for the build (see `pyproject.toml`).
-
-If you'd like to test that the library can be installed, you can do an inplace
-build of the Cython files and run the unit tests
-
-```bash
-python setup.py build_ext --inplace
-python -m pytest -s tests/
-```
-
-### Installation on Mac with ARM-based CPUs
-
-For Mac users with one of the M-series ARM-based CPUs, you might need to install XCode (for `gcc`)
-and also Rosetta (for now) in order to use `arch=x86_64` binaries compiled for
-intel CPUs.  Once XCode is installed, Rosetta can be installed from the command
-line using:
-
-```bash
-softwareupdate --install-rosetta
-```
-
 ### Local development
 
-When running code from within the repo for development or checking unit tests, you'll first need 
-Cython to build the .cpp files and compile the shared libraries.  Here's how you do this locally:
+`uv sync` also installs the development tools (pytest, black, pre-commit) and
+installs `stateye` in editable mode.  Run the unit tests with:
 
 ```bash
-python setup.py build_ext --inplace
+uv run pytest tests/
 ```
 
-Pytest is used for the unit testing.  Here's how you check if unit tests are passing:
+After editing a `.pyx` file, the next `uv run` rebuilds the extensions.
+
+Without uv, install in editable mode and rebuild by hand after editing a `.pyx`
+file:
 
 ```bash
-python -m pytest -s tests/
+pip install -e . --group dev
+python setup.py build_ext --inplace
+python -m pytest tests/
 ```
 
 ## Background (a look under the hood)

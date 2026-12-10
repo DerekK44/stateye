@@ -26,3 +26,6 @@ coverage.xml
 
 # Ignore massive hdf5 files
 *.h5
+
+# Virtual environments
+.venv

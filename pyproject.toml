@@ -1,3 +1,51 @@
 [build-system]
-requires = ["setuptools>=61", "Cython>=3.0", "numpy>=2.0"]
+requires = ["setuptools>=77", "Cython>=3.0", "numpy>=2.0"]
 build-backend = "setuptools.build_meta"
+
+[project]
+name = "stateye"
+dynamic = ["version"]
+description = "Project for analyzing time-series data from link models or measurements. Generates eye diagrams, extracts statistics, and contains useful plotting utilities."
+readme = "README.md"
+license = "MIT"
+authors = [{ name = "Ayar Labs" }]
+requires-python = ">=3.9"
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: OS Independent",
+]
+dependencies = [
+    "numpy",
+    "scipy",
+    "h5py",
+    "matplotlib",
+    "Pint",
+    "colorama",
+]
+
+[project.urls]
+Homepage = "http://noether.ayarlabs.com/link-model/stateye"
+
+# Tools for working on stateye itself.  `uv sync` installs these by default.
+[dependency-groups]
+dev = [
+    "pytest",
+    "pandas",
+    "tqdm",
+    "black",
+    "pre-commit",
+]
+
+[tool.setuptools.dynamic]
+version = { attr = "stateye.version.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["stateye*"]
+
+# Rebuild the Cython extensions when their sources change.
+[tool.uv]
+cache-keys = [
+    { file = "pyproject.toml" },
+    { file = "setup.py" },
+    { file = "stateye/**/*.pyx" },
+]
