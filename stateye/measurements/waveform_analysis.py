@@ -151,6 +151,12 @@ def pam4_waveform_analysis(
     # Compute the OMA with the current threshold estimates
     sps = period / (time[1] - time[0])
     compute_oma_outer(wvf_sampled, data, wvf, sampling_indices, sps, msmts, counts)
+    # Estimate from runs of 4, for patterns too short to have runs of 7 threes
+    # and 6 zeros, such as PRBS9Q
+    compute_oma_outer(
+        wvf_sampled, data, wvf, sampling_indices, sps, msmts, counts,
+        three_run_length=4, zero_run_length=4, suffix="outer4",
+    )
     msmts["average"], counts["average"] = np.mean(wvf), len(wvf)
 
     # Re-compute the thresholds using the OMA and average power (these need to be recomputed in a particular way for the TDECQ measurement later)
@@ -305,6 +311,9 @@ def compute_oma_outer(
     sps: float,
     msmts: dict,
     counts: dict,
+    three_run_length: int = 7,
+    zero_run_length: int = 6,
+    suffix: str = "outer",
 ):
     """
     Compute the outer OMA for a PAM4 signal.  This shall be computed in a way consistent with
@@ -319,14 +328,21 @@ def compute_oma_outer(
     It is assumed that for a proper oma_outer measurement, the input signal test pattern is either
     SSPRQ or PRBS13Q, as specified in Table 124-9 of "Test Patterns".
 
-    Also computes the extinction ratio and average power.
+    Also computes the extinction ratio.
+
+    With the defaults, the results are stored as oma_outer, three_level_outer,
+    zero_level_outer and extinction_ratio_outer.  Shorter runs (with a different
+    `suffix`) give an estimate for patterns that have no runs of 7 threes and 6
+    zeros, such as PRBS9Q.  The levels are still taken over the central 2 UI of
+    each run, so with runs of 4 they include more of the settling after each
+    edge.
     """
-    oma_key = "oma_outer"
-    zero_key = "zero_level_outer"
-    three_key = "three_level_outer"
-    er_key = "extinction_ratio_outer"
-    pattern_length_three = 7
-    pattern_length_zero = 6
+    oma_key = "oma_" + suffix
+    zero_key = "zero_level_" + suffix
+    three_key = "three_level_" + suffix
+    er_key = "extinction_ratio_" + suffix
+    pattern_length_three = three_run_length
+    pattern_length_zero = zero_run_length
     three_matches = filter(
         3,
         fbefore=np.array([3] * (pattern_length_three - 1), dtype=int),

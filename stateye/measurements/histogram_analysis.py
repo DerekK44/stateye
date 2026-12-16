@@ -112,6 +112,7 @@ def pam4_histogram_analysis(
     counts["d_lev"] = pattern_counts
 
     tdecq_R_outer = compute_tdecq_r(sargs, msmts, msmts["oma_outer"], tdecq_s_noise, tdecq_ceq, tdecq_SER)
+    tdecq_R_outer4 = compute_tdecq_r(sargs, msmts, msmts["oma_outer4"], tdecq_s_noise, tdecq_ceq, tdecq_SER)
     tdecq_R_xp = compute_tdecq_r(sargs, msmts, msmts["oma_xp"], tdecq_s_noise, tdecq_ceq, tdecq_SER)
     
     # Calculate Qt on the fly.  Sanity check:
@@ -121,6 +122,7 @@ def pam4_histogram_analysis(
     Qt = to_q_scale(tdecq_SER, rho_t=0.75)
 
     msmts["tdecq_outer"] = 10*np.log10((msmts["oma_outer"]/6) * (1 / (Qt * tdecq_R_outer)))
+    msmts["tdecq_outer4"] = 10*np.log10((msmts["oma_outer4"]/6) * (1 / (Qt * tdecq_R_outer4)))
     msmts["tdecq_xp"] = 10*np.log10((msmts["oma_xp"]/6) * (1 / (Qt * tdecq_R_xp)))
 
     compute_symbol_level_mse(sargs, msmts, 0, sargs["tidx1"], "zero_level_mse")

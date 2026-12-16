@@ -182,6 +182,18 @@ For a number of metrics (such as OMA, TDEC, VECP, rise time, fall time, etc.) th
 
 `stateye` will append `_8180`, `_4140`, or `_xp` to several measurement names (e.g. `tdec_8180`) so you know which method was used to compute the 1 or 0 level.  It is strongly recommended that you use the `_8180` metrics, provided that long enough 1 and 0 patterns are found in the waveform.
 
+For PAM-4, the outer OMA (and from it the extinction ratio and TDECQ) is measured
+as in IEEE 802.3 clause 121: the 3 and 0 levels are averaged over the central
+2 UI of runs of seven 3's and six 0's.  These are reported with the suffix
+`_outer` (e.g. `oma_outer`, `tdecq_outer`), and need a pattern such as SSPRQ or
+PRBS13Q.  Shorter patterns, such as PRBS9Q, have no runs that long, so `stateye`
+also reports an estimate from runs of four 3's and four 0's with the suffix
+`_outer4` (`oma_outer4`, `zero_level_outer4`, `three_level_outer4`,
+`extinction_ratio_outer4`, `tdecq_outer4`).  Because a run of 4 leaves only 1 UI
+for the signal to settle before the central 2 UI, these are estimates: they
+agree with the `_outer` values for a well-settled signal, but read differently
+when the edges settle slowly.
+
 ### A note on TDEC
 
 Transmitter dispersion and eye closure (TDEC) is implemented according to IEEE Std 802.3-2015 and requires a few values from the user in order to be specified properly:
