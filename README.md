@@ -1,6 +1,6 @@
 ![alt text](docs/source/imgs/stateye_logo.png)
 
-![alt text](docs/source/imgs/32gbps_tx_eye.png)
+![Simulated 224 Gb/s PAM-4 eye diagram, drawn and measured with stateye](docs/source/imgs/224gbps_pam4_eye.png)
 
 Project for analyzing time-series data from link models or measurements.  Generates eye diagrams, extracts statistics, and contains useful plotting utilities.
 
