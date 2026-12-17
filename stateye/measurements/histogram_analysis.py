@@ -4,7 +4,6 @@ from .bathtub import to_q_scale
 from scipy.special import erfc
 from scipy.optimize import root, brentq
 from functools import lru_cache
-from math import sqrt
 import warnings
 
 """
@@ -79,9 +78,14 @@ def pam4_histogram_analysis(
     tdecq_s_noise: float,
     tdecq_ceq: float,
     tdecq_SER: float,
+    data_values: list,
 ) -> dict:
+    # Symbol (0, 1, 2 or 3) that each histogram in hist_data belongs to
+    data_values = np.asarray(data_values)
     sargs = {
         "hd": np.sum(hist_data, axis=2),
+        # One histogram per symbol, (nx, ny, 4)
+        "hd_symbol": np.stack([np.sum(hist_data[:, :, data_values == v], axis=2) for v in range(4)], axis=2),
         "bathtub": bathtub,
         "ymin": ymin,
         "ymax": ymax,
@@ -366,16 +370,22 @@ def compute_tdec_r(
 
 @timer
 def compute_tdecq_r(
-    d: dict, 
-    msmts: dict, 
+    d: dict,
+    msmts: dict,
     oma: float,
     S: float,
     Ceq: float,
     TARGET_SER: float,
 ) -> float:
     """
-    Compute the noise that could be added by a receiver, as detailed in Equation (121-11)
-    of IEEE Std 802.3bs-2017 Standards for Ethernet
+    Compute the noise that could be added by a receiver: R in Equation (180-13)
+    of IEEE P802.3dj (Equation (121-11) of IEEE Std 802.3bs-2017).
+
+    The symbol error ratio for an added noise sigma_G is the average, over the
+    samples in each of the two sampling windows, of the probability in Equation
+    (180-8) that noise of standard deviation Ceq * sigma_G takes the sample
+    across a threshold next to its symbol.  `d["hd_symbol"]` holds the samples
+    as one histogram per symbol, of shape (nx, ny, 4).
 
     Returns NaN (with a warning) if no such noise exists, e.g. for a closed eye.
     """
@@ -383,56 +393,43 @@ def compute_tdecq_r(
         # The OMA could not be measured, so the sub-eye thresholds are unknown
         return np.nan
 
-    # First find the 0 and 1 UI crossing points, determined by the average of the eye
-    # diagram crossing times.  This function is only executed if the sampling_offset_mode
-    # is set to "half_ui".
+    # The sampling point is at 0.5 UI.  The two windows are 0.04 UI wide and
+    # centered 0.05 UI either side of it.
     ui = d["x"] / (max(d["x"]) + d["dx"])
     W = 0.04
     Pth1 = msmts["average"] - oma/3
     Pth2 = msmts["average"]
     Pth3 = msmts["average"] + oma/3
 
-    hist = {}
+    y = d["y"]
+    dy = abs(y[1] - y[0])
     sigmas = []
 
-    # Grab the 8x vertical histograms, between 0.45 and 0.55 UI (with width of 0.04 UI),
-    # and vertically on segments divided by Pth1, Pth2, Pth3
     for side, hp in zip(("left", "right"), (0.45, 0.55)):
+        # Histogram of each symbol's samples in this window, as a fraction of
+        # all of the window's samples
         mask = columns_in_window(ui, hp, W)
-        hist["F_"+side] = np.sum(d["hd"][mask, :], axis=0)
+        F = np.sum(d["hd_symbol"][mask, :, :], axis=0)  # (ny, 4)
+        F = F / np.sum(F)
+        # Only the occupied bins contribute
+        occupied = np.any(F > 0, axis=1)
+        F0, F1, F2, F3 = F[occupied, :].T
+        yo = y[occupied]
 
-    # Normalize the histograms, so that for each side the sum of all samples is = 1.
-    # 802.3 defines the two "sides", the left and right as F_L and F_R.
-    for side in ("left", "right"):
-        hist["F_"+side] /= np.sum(hist["F_"+side])
-
-    dy = abs(d["y"][1] - d["y"][0])
-    def G(y, sigma_G, Pth):
-        norm = 1 / (Ceq * sigma_G * sqrt(2 * np.pi))
-        return norm * dy * np.exp(-((y - Pth) / (Ceq * sigma_G * sqrt(2)))**2)
-
-    # Construct CF_L1, CF_L2, CF_L3, CF_R1, CF_R2, CF_R3 (Eq 121-4)
-    # Cumulative probability functions around each sub-eye threshold
-    for side in ("left", "right"):
-        h = hist["F_"+side]
-        for Pth, subeye in zip((Pth1, Pth2, Pth3), ("1", "2", "3")):
-            cf = np.zeros(len(h))
-            pth_idx = np.argmin(np.abs(Pth - d["y"]))
-            cf[pth_idx : ] = np.cumsum(h[pth_idx :])  # Integrate upwards
-            cf[: pth_idx] = np.flip(np.cumsum(np.flip(h[: pth_idx])))  # Integrate downwards
-            hist["CF_"+side+"_"+subeye] = cf
-
-        def get_ser(sigma_G, side=side):
-            ser1 = np.dot(hist["CF_"+side+"_1"], G(d["y"], sigma_G, Pth1))
-            ser2 = np.dot(hist["CF_"+side+"_2"], G(d["y"], sigma_G, Pth2))
-            ser3 = np.dot(hist["CF_"+side+"_3"], G(d["y"], sigma_G, Pth3))
-            return ser1 + ser2 + ser3
+        def get_ser(sigma_G, F0=F0, F1=F1, F2=F2, F3=F3, yo=yo):
+            # Equation (180-8), with (1/2) erfc(x / sqrt(2)) = Q(x)
+            s = Ceq * sigma_G
+            ser = np.dot(F0, Q((Pth1 - yo) / s))
+            ser += np.dot(F1, Q((yo - Pth1) / s) + Q((Pth2 - yo) / s))
+            ser += np.dot(F2, Q((yo - Pth2) / s) + Q((Pth3 - yo) / s))
+            ser += np.dot(F3, Q((yo - Pth3) / s))
+            return ser
 
         # Search from one histogram bin up to the full histogram span.  The
-        # Gaussian G has a width of Ceq * sigma, and is not resolved by the
-        # histogram below one bin.
+        # samples are only known to within a bin, so noise smaller than that
+        # is not resolved.
         sigma, status = solve_noise_sigma(
-            get_ser, TARGET_SER, sigma_lo=dy / Ceq, sigma_hi=(d["y"][-1] - d["y"][0]) / Ceq
+            get_ser, TARGET_SER, sigma_lo=dy / Ceq, sigma_hi=(y[-1] - y[0]) / Ceq
         )
         if status != "ok":
             warnings.warn(f"compute_tdecq_r ({side} side): {status}.  TDECQ is not defined for this eye.")

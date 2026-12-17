@@ -568,6 +568,7 @@ class Eye:
                     self.tdecq_s_noise,
                     self.tdecq_ceq,
                     self.tdecq_ser,
+                    self.data_values,
                 )
             self.__compute_histogram_analysis = False
         return self.__msmts
