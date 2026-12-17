@@ -1,11 +1,15 @@
 cimport cython
-from libc.math cimport round, abs, floor
+from libc.math cimport floor, fabs
 
 """
 Derek M. Kita
 Ayar Labs
 
-An adaption of Xiaolin Wu's anti-aliasing line-drawing algorithm:
+Draws waveforms on the eye histogram.  Each line segment adds, to every time
+column it passes through, a weight equal to the time it spends there, so that
+the histogram is a density of the waveforms over time.
+
+The anti-aliasing of shallow lines follows Xiaolin Wu's line-drawing algorithm:
 
 References:
 	"An efficient antialiasing technique"
@@ -72,8 +76,6 @@ cdef inline long clip_row(long yi, long ny):
 		return ny - 1
 	return yi
 
-# @cython.cdivision(True)
-# @cython.boundscheck(False)
 cpdef void draw_line(
 	double x0,
 	double y0,
@@ -85,109 +87,86 @@ cpdef void draw_line(
 	long zi,
 ):
 	"""
-	Assumes that all input values are in "grid" units.
+	Adds the straight line from (x0, y0) to (x1, y1) to hist_data[:, :, zi].
+	Assumes that all input values are in "grid" units: column c covers the
+	times c - 0.5 to c + 0.5, and row r is centered on the amplitude r.
+
+	The line adds, to each column, a weight equal to the time (in columns) it
+	spends there.  The total is |x1 - x0|, whatever the slope, so every waveform
+	has the same weight in a column, whether it is flat or on an edge there.
 
 	The time (x) direction is periodic, so columns wrap around.  The amplitude
 	(y) direction is not: anything outside of the histogram is drawn on its
 	first or last row.
 	"""
-	cdef bint steep = abs(y1 - y0) > abs(x1 - x0)
-	cdef long n
-	cdef double dx
-	cdef double dy
-	cdef double gradient
-	cdef double xend
-	cdef double yend
-	cdef double xgap
-	cdef long xpxl1, xpxl2
-	cdef long ypxl1, ypxl2
-	cdef double intery
-	cdef double c_fp, c_rfp
-	cdef long k
+	cdef double dx, dy, slope
+	cdef double a, b  # the part of a column (or row) that the line covers
+	cdef double xa, xb, lo, hi, weight
+	cdef double y_mid, frac
+	cdef long c, c_first, c_last
+	cdef long r, r_first, r_last
 	cdef long xi, yi
 
-	if steep:
-		x0, y0 = y0, x0
-		x1, y1 = y1, x1
+	if x0 > x1:
+		x0, x1 = x1, x0
+		y0, y1 = y1, y0
+	dx = x1 - x0
+	dy = y1 - y0
 
-	n = 2 * (abs(<long>round(x1) - <long>round(x0)) + 1)
+	if dx == 0:
+		# The line spends no time anywhere
+		return
 
-	if (<long>x1 - <long>x0) == 0:
-		# If line does not traverse more than 1 pixel (horizontally), don't draw it.
-		pass
+	if fabs(dy) <= dx:
+		# Shallow line: go through the columns.  The weight of each column is
+		# shared by the two rows nearest to the line.
+		slope = dy / dx
+		c_first = <long>floor(x0 + 0.5)
+		c_last = <long>floor(x1 + 0.5)
+		for c in range(c_first, c_last + 1):
+			a = x0 if x0 > c - 0.5 else c - 0.5
+			b = x1 if x1 < c + 0.5 else c + 0.5
+			if b <= a:
+				continue
+			y_mid = y0 + slope * (0.5 * (a + b) - x0)
+			r = <long>floor(y_mid)
+			frac = y_mid - r
+			xi = c % nx
+			yi = clip_row(r, ny)
+			hist_data[xi, yi, zi] += (b - a) * (1 - frac)
+			yi = clip_row(r + 1, ny)
+			hist_data[xi, yi, zi] += (b - a) * frac
 
 	else:
-
-		if x0 > x1:
-			x0, x1 = x1, x0
-			y0, y1 = y1, y0
-
-		dx = x1 - x0
-		dy = y1 - y0
-		gradient = 1 if dx == 0 else dy / dx
-
-		# Handle the first endpoint
-		xend = round(x0)
-		yend = y0 + gradient * (xend - x0)
-		xgap = 0.5 - x0 + floor(x0 + 0.5)  # 1 - fpart(x) = 1 - (x - floor(x)) = 1 - x + floor(x), x = x0+0.5
-		xpxl1 = <long>xend
-		ypxl1 = <long>floor(yend)
-		c_fp = yend - floor(yend)
-		c_rfp = 1 - c_fp
-		if steep:
-			xi = ypxl1 % nx
-			yi = clip_row(xpxl1, ny)
-			hist_data[xi, yi, zi] += c_rfp * xgap
-			xi = (ypxl1 + 1) % nx
-			hist_data[xi, yi, zi] += c_fp * xgap
+		# Steep line: go through the rows.  The line crosses each row in less
+		# than one column of time, which is shared by the (at most two) columns
+		# it falls in.
+		slope = dx / dy  # columns per row
+		if dy > 0:
+			r_first = <long>floor(y0 + 0.5)
+			r_last = <long>floor(y1 + 0.5)
 		else:
-			xi = xpxl1 % nx
-			yi = clip_row(ypxl1, ny)
-			hist_data[xi, yi, zi] += c_rfp * xgap
-			yi = clip_row(ypxl1 + 1, ny)
-			hist_data[xi, yi, zi] += c_fp * xgap
-
-		intery = yend + gradient # first y-intersection for the main loop
-
-		# Handle the second endpoint
-		xend = round(x1)
-		yend = y1 + gradient * (xend - x1)
-		xgap = (x1 + 0.5) - floor(x1 + 0.5)  # formerly fpart()
-		xpxl2 = <long>xend  # This will be used in the main loop
-		ypxl2 = <long>floor(yend)
-		c_fp = yend - floor(yend)
-		c_rfp = 1 - c_fp
-		if steep:
-			xi = ypxl2 % nx
-			yi = clip_row(xpxl2, ny)
-			hist_data[xi, yi, zi] += c_rfp * xgap
-			xi = (ypxl2 + 1) % nx
-			hist_data[xi, yi, zi] += c_fp * xgap
-		else:
-			xi = xpxl2 % nx
-			yi = clip_row(ypxl2, ny)
-			hist_data[xi, yi, zi] += c_rfp * xgap
-			yi = clip_row(ypxl2 + 1, ny)
-			hist_data[xi, yi, zi] += c_fp * xgap
-
-		# Main loop
-		if steep:
-			for k in range(xpxl1 + 1, xpxl2):
-				c_fp = intery - floor(intery)				# Fractional part of intery (e.g. 0.3 if 2.3)
-				c_rfp = 1 - c_fp							# Upper fractional part of intery (e.g. 0.7 if 2.3)
-				xi = <long>floor(intery) % nx
-				yi = clip_row(k, ny)
-				hist_data[xi, yi, zi] += c_rfp
-				xi = (<long>floor(intery) + 1) % nx
-				hist_data[xi, yi, zi] += c_fp
-				intery = intery + gradient
-		else:
-			for k in range(xpxl1 + 1, xpxl2):
-				c_fp = intery - floor(intery)				# Fractional part of intery (e.g. 0.3 if 2.3)
-				c_rfp = 1 - c_fp							# Upper fractional part of intery (e.g. 0.7 if 2.3)
-				xi = k % nx
-				yi = clip_row(<long>floor(intery), ny)
-				hist_data[xi, yi, zi] += c_rfp
-				yi = clip_row(<long>floor(intery) + 1, ny)
-				hist_data[xi, yi, zi] += c_fp
-				intery = intery + gradient
+			r_first = <long>floor(y1 + 0.5)
+			r_last = <long>floor(y0 + 0.5)
+		for r in range(r_first, r_last + 1):
+			# Times at which the line enters and leaves this row
+			xa = x0 + slope * (r - 0.5 - y0)
+			xb = x0 + slope * (r + 0.5 - y0)
+			lo = xa if xa < xb else xb
+			hi = xb if xa < xb else xa
+			if lo < x0:
+				lo = x0
+			if hi > x1:
+				hi = x1
+			if hi <= lo:
+				continue
+			yi = clip_row(r, ny)
+			c_first = <long>floor(lo + 0.5)
+			c_last = <long>floor(hi + 0.5)
+			for c in range(c_first, c_last + 1):
+				a = lo if lo > c - 0.5 else c - 0.5
+				b = hi if hi < c + 0.5 else c + 0.5
+				weight = b - a
+				if weight > 0:
+					xi = c % nx
+					hist_data[xi, yi, zi] += weight

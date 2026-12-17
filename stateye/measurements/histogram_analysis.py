@@ -175,16 +175,20 @@ def compute_inner_eye_height(d: dict) -> float:
 
 @timer
 def compute_inner_eye_width(d: dict) -> float:
-    try:
-        upper_hslice = d["hd"][d["sidx"] :, d["tidx"]]
-        uidx = np.nonzero(upper_hslice)[0][0]
-        upper = uidx * d["dx"]
-        lower_hslice = d["hd"][: d["sidx"], d["tidx"]]
-        lidx = np.nonzero(lower_hslice[::-1])[0][0]
-        lower = lidx * d["dx"]
-        return upper + lower
-    except IndexError:
+    """
+    Time between the waveforms nearest to the sampling point, on either side of
+    it, along the threshold.  Time is periodic, so the search carries on past
+    the end of the histogram: the crossing can lie exactly on its first column.
+    """
+    # Columns in order of increasing time, starting at the sampling point
+    hslice = np.roll(d["hd"][:, d["tidx"]], -d["sidx"])
+    hits = np.nonzero(hslice)[0]
+    if len(hits) == 0:
         return np.nan
+    upper = hits[0] * d["dx"]
+    # Going back in time from the column before the sampling point
+    lower = (len(hslice) - 1 - hits[-1]) * d["dx"]
+    return upper + lower
 
 
 @timer
