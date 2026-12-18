@@ -221,12 +221,14 @@ Transmitter dispersion and eye closure quarternary (TDECQ) for PAM-4 waveforms i
 eye = IdealEye( ... )
 eye.set_tdecq_s_noise(s)
 eye.set_tdecq_ceq(ceq)
-eye.set_tdec_ser(4.56e-4)
+eye.set_tdecq_ser(4.56e-4)
 ```
 In the above:
 - S is the standard deviation of the noise of the O/E and oscilloscope combination.  This needs to be in the base units for the y-direction of the eye (volts).
 - Ceq is the reference receiver noise enhancement factor.  Equation (121-9) from section 121.8.5.3 in 802.3-2022.
 - SER is the target PAM-4 symbol error rate for the link
+
+The samples are taken from two windows, 0.04 UI wide and 0.1 UI apart.  As in IEEE P802.3dj, the pair of windows is shifted in time to where TDECQ is smallest, so the result does not depend on where in the unit interval the eye was sampled.  The shift is limited to positions that keep both windows inside the unit interval of the eye diagram.
 
 
 # Bath tub plots
