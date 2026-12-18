@@ -3,14 +3,15 @@ def test_xiaolin_wu():
     import numpy as np
     import math
 
-    # Test steep sum
+    # Test steep sum.  A line weighs as much as the time (columns) it spans,
+    # however many rows it crosses.
     hist = np.zeros(
         shape=(10, 10, 1),
         dtype=np.double,
     )
     x0, y0, x1, y1 = 1.5, 1.5, 5.0, 10.0
     draw_line(x0, y0, x1, y1, hist, nx=10, ny=10, zi=0)
-    assert math.isclose(np.sum(hist), abs(y1 - y0))
+    assert math.isclose(np.sum(hist), abs(x1 - x0))
 
     # Test shallow sum
     hist = np.zeros(

@@ -44,3 +44,25 @@ def test_tdec_does_not_depend_on_a_fine_time_grid(format, key):
     for nx, value in values.items():
         assert np.isfinite(value), nx
         assert abs(value - values[256]) < 0.05, (nx, value, values[256])  # dB
+
+
+def test_tdecq_does_not_depend_on_the_amplitude_grid():
+    rng = np.random.default_rng(2)
+    symbols = rng.integers(0, 4, 4000).astype(float)
+    for k in range(200, 4000, 400):  # runs of the top and bottom level, needed for the OMA
+        symbols[k : k + 8] = 3
+        symbols[k + 20 : k + 28] = 0
+    wvf = np.convolve(np.repeat(symbols, SAMPLES_PER_SYMBOL), np.ones(24) / 24, mode="same")
+    wvf += 0.5 + rng.normal(0, 0.03, wvf.size)
+
+    values = {}
+    for ny in (256, 1024, 4096):
+        eye = IdealEye(datarate_gbps=32, dt_sec=1 / 32e9 / SAMPLES_PER_SYMBOL, scale_y=2.0, format="PAM4", ny=ny)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            eye.add_data(wvf, "mV")
+            values[ny] = eye.msmts["tdecq_outer"]
+
+    for ny, value in values.items():
+        assert np.isfinite(value), ny
+        assert abs(value - values[4096]) < 0.02, (ny, value, values[4096])  # dB
