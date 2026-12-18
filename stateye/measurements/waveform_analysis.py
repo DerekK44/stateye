@@ -317,25 +317,19 @@ def compute_oma_outer(
 ):
     """
     Compute the outer OMA for a PAM4 signal.  This shall be computed in a way consistent with
-    Section 121.8.4 - Optical Modulation Amplitude (OMA) from IEEE 802.3bs-2017
+    Section 180.9.5 - Optical Modulation Amplitude (OMA) from IEEE 802.3dj
 
-    'The OMAouter of each lane shall be within the limits given in Table 121–6. The OMAouter is 
-    measured using a test pattern specified for OMAouter in Table 121–10 as the difference 
-    between the average optical launch power level P3, measured over the central 2 UI of a run 
-    of 7 threes, and the average optical launch power level P0, measured over the central 2 UI 
-    of a run of 6 zeros, as shown in Figure 121–3.'
-
-    It is assumed that for a proper oma_outer measurement, the input signal test pattern is either
-    SSPRQ or PRBS13Q, as specified in Table 124-9 of "Test Patterns".
+    Every run of 7 or more threes (6 or more zeros) is used, and its level is taken over the
+    central 2 UI of its first 7 UI (6 UI), so that every run is measured the
+    same time after its leading edge.
 
     Also computes the extinction ratio.
 
     With the defaults, the results are stored as oma_outer, three_level_outer,
     zero_level_outer and extinction_ratio_outer.  Shorter runs (with a different
     `suffix`) give an estimate for patterns that have no runs of 7 threes and 6
-    zeros, such as PRBS9Q.  The levels are still taken over the central 2 UI of
-    each run, so with runs of 4 they include more of the settling after each
-    edge.
+    zeros, such as PRBS9Q.  The levels are still taken over 2 UI, so with runs
+    of 4 they include more of the settling after each edge.
     """
     oma_key = "oma_" + suffix
     zero_key = "zero_level_" + suffix
@@ -364,23 +358,8 @@ def compute_oma_outer(
     three_segment_starts, three_segment_stops, num_three_segments = get_contiguous_segments(three_matches)
     zero_segment_starts, zero_segment_stops, num_zero_segments = get_contiguous_segments(zero_matches)
 
-    three_values = []
-    for i in range(num_three_segments):
-        start_idx = sampling_indices[three_segment_starts[i]] - (pattern_length_three - 0.5)*sps
-        stop_idx = sampling_indices[three_segment_stops[i]] + 0.5*sps
-
-        start_idx_center_2UI = round(start_idx + sps * (pattern_length_three - 2) / 2)
-        stop_idx_center_2UI = round(stop_idx - sps * (pattern_length_three - 2) / 2)
-        three_values += wvf[start_idx_center_2UI:stop_idx_center_2UI].tolist()
-
-    zero_values = []
-    for i in range(num_zero_segments):
-        start_idx = sampling_indices[zero_segment_starts[i]] - (pattern_length_zero - 0.5)*sps
-        stop_idx = sampling_indices[zero_segment_stops[i]] + 0.5*sps
-
-        start_idx_center_2UI = round(start_idx + sps * (pattern_length_zero - 2) / 2)
-        stop_idx_center_2UI = round(stop_idx - sps * (pattern_length_zero - 2) / 2)
-        zero_values += wvf[start_idx_center_2UI:stop_idx_center_2UI].tolist()
+    three_values = central_2ui_of_runs(wvf, sampling_indices, three_segment_starts, sps, pattern_length_three)
+    zero_values = central_2ui_of_runs(wvf, sampling_indices, zero_segment_starts, sps, pattern_length_zero)
 
     if (num_three_segments == 0) or (num_zero_segments == 0):
         msmts[oma_key], counts[oma_key] = np.nan, 0
@@ -401,6 +380,30 @@ def compute_oma_outer(
             # The extinction ratio is not defined for levels that are not positive
             msmts[er_key] = np.nan
         counts[er_key] = counts[oma_key]
+
+
+def central_2ui_of_runs(
+    wvf: np.ndarray,
+    sampling_indices: np.ndarray,
+    segment_starts: list,
+    sps: float,
+    run_length: int,
+) -> np.ndarray:
+    """
+    Returns the samples in the central 2 UI of the first `run_length` UI of
+    every run.  `segment_starts` holds, for each run, the index of its
+    `run_length`-th symbol (the first match of a filter for `run_length` equal
+    symbols).  A run that is longer than `run_length` is measured over the same
+    2 UI as one that is not.
+    """
+    values = []
+    for segment_start in segment_starts:
+        # Where the first symbol of the run starts
+        run_start = sampling_indices[segment_start] - (run_length - 0.5) * sps
+        first = max(round(run_start + sps * (run_length - 2) / 2), 0)
+        last = round(run_start + sps * (run_length + 2) / 2)
+        values.append(wvf[first:last])
+    return np.concatenate(values) if values else np.array([])
 
 
 def get_contiguous_segments(matches):

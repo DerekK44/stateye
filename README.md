@@ -184,7 +184,8 @@ For a number of metrics (such as OMA, TDEC, VECP, rise time, fall time, etc.) th
 
 For PAM-4, the outer OMA (and from it the extinction ratio and TDECQ) is measured
 as in IEEE 802.3 clause 121: the 3 and 0 levels are averaged over the central
-2 UI of runs of seven 3's and six 0's.  These are reported with the suffix
+2 UI of runs of seven 3's and six 0's.  A longer run is measured over the same
+2 UI as a run of seven (or six), counted from its start.  These are reported with the suffix
 `_outer` (e.g. `oma_outer`, `tdecq_outer`), and need a pattern such as SSPRQ or
 PRBS13Q.  Shorter patterns, such as PRBS9Q, have no runs that long, so `stateye`
 also reports an estimate from runs of four 3's and four 0's with the suffix
