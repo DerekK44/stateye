@@ -368,6 +368,12 @@ def compute_tdec_r(
     return (1 - M1) * np.sqrt(N**2 + S**2 - M2**2)
 
 
+# Each TDECQ threshold may be moved from its nominal value by up to this
+# fraction of the OMA (180.9.6.4 of IEEE P802.3dj), tried in this many steps
+TDECQ_THRESHOLD_TRIM = 0.02
+TDECQ_NUM_TRIMS = 17
+
+
 @timer
 def compute_tdecq_r(
     d: dict,
@@ -377,6 +383,7 @@ def compute_tdecq_r(
     Ceq: float,
     TARGET_SER: float,
     sweep_phase: bool = True,
+    trim_thresholds: bool = True,
 ) -> float:
     """
     Compute the noise that could be added by a receiver: R in Equation (180-13)
@@ -385,7 +392,7 @@ def compute_tdecq_r(
     See `compute_tdecq_noise` for how the added noise is found.  Returns NaN
     (with a warning) if no such noise exists, e.g. for a closed eye.
     """
-    N, _ = compute_tdecq_noise(d, msmts, oma, Ceq, TARGET_SER, sweep_phase)
+    N, _, _ = compute_tdecq_noise(d, msmts, oma, Ceq, TARGET_SER, sweep_phase, trim_thresholds)
     return np.sqrt(N**2 + S**2)
 
 
@@ -396,6 +403,7 @@ def compute_tdecq_noise(
     Ceq: float,
     TARGET_SER: float,
     sweep_phase: bool = True,
+    trim_thresholds: bool = True,
 ) -> tuple:
     """
     The largest noise sigma_G that a receiver could add to the signal with the
@@ -415,20 +423,27 @@ def compute_tdecq_noise(
     the unit interval is tried, in steps of one histogram column.  With
     `sweep_phase` False the pair stays where it starts.
 
-    Returns sigma_G and the shift of the pair, in UI, from the sampling point.
-    Both are NaN (with a warning, unless the OMA is unknown) if no such noise
+    The thresholds are nominally the average and the average -/+ OMA/3.  Each
+    of the three is moved by up to 2% of the OMA, to where the larger of the
+    two windows' error ratios is smallest.  With `trim_thresholds` False they
+    stay at their nominal values.
+
+    Returns sigma_G, the shift of the pair of windows from the sampling point
+    (in UI), and how far the three thresholds were moved (in the units of y).
+    All are NaN (with a warning, unless the OMA is unknown) if no such noise
     exists, e.g. for a closed eye.
     """
+    undefined = (np.nan, np.nan, np.full(3, np.nan))
     if not np.isfinite(oma):
         # The OMA could not be measured, so the sub-eye thresholds are unknown
-        return np.nan, np.nan
+        return undefined
 
     ui = d["x"] / (max(d["x"]) + d["dx"])
     nx = len(ui)
     W = 0.04
-    Pth1 = msmts["average"] - oma/3
-    Pth2 = msmts["average"]
-    Pth3 = msmts["average"] + oma/3
+    nominal = msmts["average"] + oma * np.array([-1, 0, 1]) / 3  # Pth1, Pth2, Pth3
+    no_trim = np.zeros(1)
+    trims = oma * np.linspace(-TDECQ_THRESHOLD_TRIM, TDECQ_THRESHOLD_TRIM, TDECQ_NUM_TRIMS)
 
     y = d["y"]
     dy = abs(y[1] - y[0])
@@ -441,51 +456,100 @@ def compute_tdecq_noise(
     else:
         shifts = np.array([0])
 
-    def window_sums(per_column):
-        # Sum over the columns of the left and of the right window, at every shift
-        in_left = np.convolve(per_column, np.ones(len(left)), mode="valid")[left[0] + shifts]
-        in_right = np.convolve(per_column, np.ones(len(right)), mode="valid")[right[0] + shifts]
-        return in_left, in_right
-
-    # Only the occupied bins contribute.  One row per column, one entry per
-    # (bin, symbol).
+    # Only the occupied bins contribute.  One histogram per symbol, (nx, bins).
     occupied = np.any(d["hd_symbol"] > 0, axis=(0, 2))
     yo = y[occupied]
-    samples = d["hd_symbol"][:, occupied, :].reshape(nx, -1)
-    num_left, num_right = window_sums(np.sum(samples, axis=1))
-    has_samples = (num_left > 0) & (num_right > 0)
+    samples = [np.ascontiguousarray(d["hd_symbol"][:, occupied, symbol]) for symbol in range(4)]
+    per_column = np.sum(d["hd_symbol"], axis=(1, 2))
+    has_samples = np.array([
+        per_column[left + shift].sum() > 0 and per_column[right + shift].sum() > 0 for shift in shifts
+    ])
     if not np.any(has_samples):
         warnings.warn("compute_tdecq_r: there are no samples in the sampling windows.  TDECQ is not defined for this eye.")
-        return np.nan, np.nan
-    shifts, num_left, num_right = shifts[has_samples], num_left[has_samples], num_right[has_samples]
+        return undefined
+    shifts = shifts[has_samples]
+    left_columns = left[None, :] + shifts[:, None]  # (shifts, columns of the window)
+    right_columns = right[None, :] + shifts[:, None]
+    num_left = per_column[left_columns].sum(axis=1)
+    num_right = per_column[right_columns].sum(axis=1)
 
-    def get_ser_at_every_shift(sigma_G):
-        # Equation (180-8), with (1/2) erfc(x / sqrt(2)) = Q(x): the probability
-        # of an error for a sample in each bin, for each of the four symbols
-        s = Ceq * sigma_G
-        p_error = np.empty((len(yo), 4))
-        p_error[:, 0] = Q((Pth1 - yo) / s)
-        p_error[:, 1] = Q((yo - Pth1) / s) + Q((Pth2 - yo) / s)
-        p_error[:, 2] = Q((yo - Pth2) / s) + Q((Pth3 - yo) / s)
-        p_error[:, 3] = Q((yo - Pth3) / s)
-        errors_left, errors_right = window_sums(samples @ p_error.ravel())
-        return np.maximum(errors_left / num_left, errors_right / num_right)
+    def error_ratio_at(which, trims):
+        """
+        Returns a function of sigma_G that gives the larger of the two windows'
+        symbol error ratios, for the pair of windows at each of the shifts
+        `which`, with each threshold at the trim that makes it smallest.  It
+        also gives those trims, (shifts, 3).
+        """
+        columns = np.unique(np.concatenate((left_columns[which].ravel(), right_columns[which].ravel())))
+        row_of = np.zeros(nx, dtype=int)
+        row_of[columns] = np.arange(len(columns))
+        in_left, in_right = row_of[left_columns[which]], row_of[right_columns[which]]
+        used = samples if len(columns) == nx else [symbol[columns] for symbol in samples]
+        n_left, n_right = num_left[which, None], num_right[which, None]
+        n_trims = len(trims)
 
-    def get_ser(sigma_G):
-        return np.min(get_ser_at_every_shift(sigma_G))
+        def get_ser(sigma_G):
+            # Equation (180-8), with (1/2) erfc(x / sqrt(2)) = Q(x).  The error
+            # ratio is a sum of one term per threshold: the samples of the
+            # symbol below it that the noise takes above it, and those of the
+            # symbol above it that the noise takes below it.
+            s = Ceq * sigma_G
+            ser_left = np.empty((3, len(which), n_trims))
+            ser_right = np.empty((3, len(which), n_trims))
+            for i in range(3):
+                threshold = nominal[i] + trims
+                p_above = Q((threshold[None, :] - yo[:, None]) / s)  # (bins, trims)
+                p_below = Q((yo[:, None] - threshold[None, :]) / s)
+                errors = used[i] @ p_above + used[i + 1] @ p_below  # (columns, trims)
+                ser_left[i] = errors[in_left].sum(axis=1) / n_left
+                ser_right[i] = errors[in_right].sum(axis=1) / n_right
+
+            # Every combination of the three trims, a few shifts at a time
+            ser = np.empty(len(which))
+            best_trims = np.empty((len(which), 3))
+            for a in range(0, len(which), 64):
+                b = slice(a, a + 64)
+                larger = np.maximum(
+                    ser_left[0, b, :, None, None] + ser_left[1, b, None, :, None] + ser_left[2, b, None, None, :],
+                    ser_right[0, b, :, None, None] + ser_right[1, b, None, :, None] + ser_right[2, b, None, None, :],
+                ).reshape(-1, n_trims**3)
+                best = np.argmin(larger, axis=1)
+                ser[b] = larger[np.arange(len(best)), best]
+                best_trims[b] = trims[np.array(np.unravel_index(best, (n_trims,) * 3)).T]
+            return ser, best_trims
+
+        return get_ser
 
     # The error ratio at the best shift meets the target at the largest noise
     # that any shift allows.  Search from one histogram bin up to the full
     # histogram span: the samples are only known to within a bin, so noise
     # smaller than that is not resolved.
-    sigma, status = solve_noise_sigma(
-        get_ser, TARGET_SER, sigma_lo=dy / Ceq, sigma_hi=(y[-1] - y[0]) / Ceq
-    )
+    sigma_lo, sigma_hi = dy / Ceq, (y[-1] - y[0]) / Ceq
+    which = np.arange(len(shifts))
+    get_ser = error_ratio_at(which, no_trim)
+    sigma, status = solve_noise_sigma(lambda sigma_G: np.min(get_ser(sigma_G)[0]), TARGET_SER, sigma_lo, sigma_hi)
+
+    if trim_thresholds:
+        # Moving the thresholds can only lower the error ratio, so more noise
+        # can be added.  Only the shifts that meet the target at the noise
+        # found so far can allow more than that.
+        search_from = sigma if status == "ok" else sigma_lo
+        meets_target = error_ratio_at(which, trims)(search_from)[0] <= TARGET_SER
+        if np.any(meets_target):
+            which = which[meets_target]
+            get_ser = error_ratio_at(which, trims)
+            trimmed_sigma, trimmed_status = solve_noise_sigma(
+                lambda sigma_G: np.min(get_ser(sigma_G)[0]), TARGET_SER, search_from, sigma_hi
+            )
+            if trimmed_status == "ok":
+                sigma, status = trimmed_sigma, trimmed_status
+
     if status != "ok":
         warnings.warn(f"compute_tdecq_r: {status}.  TDECQ is not defined for this eye.")
-        return np.nan, np.nan
-    best = middle_of_smallest(get_ser_at_every_shift(sigma))
-    return sigma, shifts[best] / nx
+        return undefined
+    ser, best_trims = get_ser(sigma)
+    best = middle_of_smallest(ser)
+    return sigma, shifts[which[best]] / nx, best_trims[best]
 
 
 def middle_of_smallest(values: np.ndarray, rtol: float = 1e-9) -> int:

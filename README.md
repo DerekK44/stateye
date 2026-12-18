@@ -230,6 +230,8 @@ In the above:
 
 The samples are taken from two windows, 0.04 UI wide and 0.1 UI apart.  As in IEEE P802.3dj, the pair of windows is shifted in time to where TDECQ is smallest, so the result does not depend on where in the unit interval the eye was sampled.  The shift is limited to positions that keep both windows inside the unit interval of the eye diagram.
 
+The three thresholds are nominally the average power and the average -/+ OMA/3.  As in IEEE P802.3dj, each is moved by up to 2% of the OMA from there, to where TDECQ is smallest.
+
 
 # Bath tub plots
 

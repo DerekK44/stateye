@@ -53,14 +53,14 @@ def test_windows_are_shifted_to_the_middle_of_the_open_eye():
 
     for centre_ui in (0.3, 0.5, 0.62, 0.8):
         d, msmts = pam4_histogram(open_around(centre_ui))
-        _, shift = compute_tdecq_noise(d, msmts, OMA, Ceq=1.0, TARGET_SER=TARGET_SER)
+        _, shift, _ = compute_tdecq_noise(d, msmts, OMA, Ceq=1.0, TARGET_SER=TARGET_SER)
         assert shift == pytest.approx(centre_ui - 0.5, abs=2 / 256)
 
     # Without the sweep the windows stay either side of 0.5 UI, where this eye is closed
     d, msmts = pam4_histogram(open_around(0.3))
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        sigma, shift = compute_tdecq_noise(d, msmts, OMA, Ceq=1.0, TARGET_SER=TARGET_SER, sweep_phase=False)
+        sigma, shift, _ = compute_tdecq_noise(d, msmts, OMA, Ceq=1.0, TARGET_SER=TARGET_SER, sweep_phase=False)
     assert np.isnan(sigma) and np.isnan(shift)
     assert any("closed eye" in str(w.message) for w in caught)
 
