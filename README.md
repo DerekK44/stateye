@@ -32,7 +32,7 @@ Once all of the data has been added (multiple calls to `add_data()` can be made!
     msmt_units = eye.get_measurement_units()
 ```
 
-There are two sampling modes, "half_ui" and "adaptive".  Adaptive offset is the default mode (if not specified), where the timing delay between the edge and sampling point is optimized to maximize the inner eye height.  Half-UI mode simply offsets the sampler by 1/2 the unit interval from the edge position.  This mode is specified as a keyword argument in the `IdealEye` constructor as follows:
+There are two sampling modes, "half_ui" and "adaptive".  Half-UI mode is the default (if not specified), and simply offsets the sampler by 1/2 the unit interval from the edge position.  In adaptive mode the timing delay between the edge and sampling point is optimized to maximize the inner eye height (for PAM-4, the height of the smallest of the three eyes).  The mode is specified as a keyword argument in the `IdealEye` constructor as follows:
 
 ```python
     eye = IdealEye(

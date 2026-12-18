@@ -69,6 +69,7 @@ class IdealEye(Eye):
             one_threshold=thr,
             zero_threshold=thr,
             samples_per_symbol=self.samples_per_symbol,
+            format=self.format,
         )
         if self.sampling_offset_mode == "half_ui":
             self.sampling_offset = self.samples_per_symbol / 2

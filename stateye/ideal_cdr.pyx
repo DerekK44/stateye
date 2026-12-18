@@ -26,6 +26,91 @@ cdef double interp_crossing_time(
 		return time1
 	return time1 + (threshold - wvf1) * (time2 - time1) / (wvf2 - wvf1)
 
+def middle_of_best(values, tolerance):
+	"""Index of the largest value.  If several are within `tolerance` of it, the middle one."""
+	best = np.flatnonzero(values >= np.max(values) - tolerance)
+	return int(best[len(best) // 2])
+
+
+def four_levels(samples):
+	"""
+	Splits sorted samples into the four groups that lie closest to their own
+	mean (1-D k-means, starting from the levels of four equally likely symbols).
+
+	Returns the four means, and the sum of the squared distances of the samples
+	from the mean of their group.
+	"""
+	n = len(samples)
+	levels = np.percentile(samples, [12.5, 37.5, 62.5, 87.5])
+	edges = None
+	for _ in range(100):
+		new_edges = np.concatenate(([0], np.searchsorted(samples, 0.5 * (levels[1:] + levels[:-1])), [n]))
+		if edges is not None and np.array_equal(new_edges, edges):
+			break
+		edges = new_edges
+		for i in range(4):
+			if edges[i + 1] > edges[i]:
+				levels[i] = np.mean(samples[edges[i] : edges[i + 1]])
+	spread = np.sum((samples - np.repeat(levels, np.diff(edges))) ** 2)
+	return levels, spread
+
+
+def pam4_sampling_offset(wvf, edge_index, samples_per_symbol):
+	"""
+	Sampling point of a PAM-4 signal: the offset from the edge, in samples, where
+	the smallest of the three eyes is most open.
+
+	The symbols are not known, and a symbol cannot be told from its mean over the
+	unit interval as for NRZ (a 2 between two 0s can have a lower mean than a 1).
+	So this is done in two steps:
+
+	1. Find the phase where the samples lie closest to four levels.  Only the
+	   central half of the unit interval is searched: with strong inter-symbol
+	   interference the samples can also gather in levels near the edge.
+	2. Decide every symbol at that phase.  With the symbols fixed, the opening of
+	   an eye at any phase is the distance between the lowest samples of the
+	   symbol above it and the highest samples of the symbol below it (the mean of
+	   1% of each, as for NRZ).  Take the phase where the smallest opening of the
+	   three is largest.
+
+	Falls back to half a unit interval if four levels cannot be found.
+	"""
+	sps = int(samples_per_symbol)
+	half_ui = sps // 2
+	first_index = int(edge_index) % sps
+	n_symbols = (len(wvf) - first_index) // sps
+	if n_symbols < 4:
+		return half_ui
+	symbols = np.ascontiguousarray(wvf[first_index : first_index + n_symbols * sps]).reshape(n_symbols, sps)
+	scale = np.max(symbols) - np.min(symbols)
+	if scale == 0:
+		return half_ui
+
+	# 1. Phase where the samples lie closest to four levels
+	spread = np.full(sps, np.inf)
+	levels = {}
+	for j in range(sps // 4, (3 * sps) // 4 + 1):
+		levels[j], spread[j] = four_levels(np.sort(symbols[:, j]))
+	decision_phase = middle_of_best(-spread, 1e-9 * n_symbols * scale**2)
+
+	# 2. Decide the symbols there, and find where the smallest eye is most open
+	thresholds = 0.5 * (levels[decision_phase][1:] + levels[decision_phase][:-1])
+	decided = np.searchsorted(thresholds, symbols[:, decision_phase])
+	if np.any(np.bincount(decided, minlength=4) == 0):
+		return half_ui
+	lowest = np.empty((4, sps))
+	highest = np.empty((4, sps))
+	for level in range(4):
+		rows = symbols[decided == level]
+		n = len(rows)
+		n_avg = n // 100 + 1  # ~1% of the samples (1 added to prevent zeros)
+		rows = np.partition(rows, sorted({n_avg - 1, n - n_avg}), axis=0)
+		lowest[level] = np.mean(rows[:n_avg], axis=0)
+		highest[level] = np.mean(rows[n - n_avg :], axis=0)
+	smallest_opening = np.min(lowest[1:] - highest[:-1], axis=0)
+	return middle_of_best(smallest_opening, 1e-9 * scale)
+
+
 # @cython.wraparound(False)
 @cython.cdivision(True)
 @cython.boundscheck(False)
@@ -37,6 +122,7 @@ def lock_ideal_cdr(
 	double zero_threshold,
 	long samples_per_symbol,
 	bint debug_mode = False,
+	str format = "NRZ",
 ):
 	"""
 	Behavioral model of a CDR block.
@@ -44,6 +130,8 @@ def lock_ideal_cdr(
 	Adjusts the clock offsets to coincide with the rising/falling edges of the
 	data trace.  Will also return `sampling_offset`, which is the offset between
 	the clock edge and the sampling point that gives the largest eye height opening.
+	For PAM-4 that is the opening of the smallest of the three eyes (see
+	`pam4_sampling_offset`).
 
 	Args:
 		- time (np.ndarray): Time series corresponding to the signal data
@@ -53,6 +141,7 @@ def lock_ideal_cdr(
 		- zero_threshold (float): Threshold below which a datapoint is a 0
 		- samples_per_symbol (long): Samples per symbol (sampling rate)
 		- debug_mode (bint): If True, generates some diagnostics plots.
+		- format (str): "NRZ" or "PAM4".  Only changes how `sampling_offset` is found.
 
 	Returns:
 		- edge_offset (int):
@@ -111,6 +200,11 @@ def lock_ideal_cdr(
 	# offset that produces the largest eye opening
 	cdef long edge_index = <long>round(edge_offset_index)  # first index to start at
 	cdef double d_edge = <double>edge_index - edge_offset_index
+	if format == "PAM4":
+		sampling_offset_index = <double>pam4_sampling_offset(np.asarray(wvf), edge_index, samples_per_symbol)
+		sampling_offset_index += d_edge
+		return edge_offset_index, sampling_offset_index
+
 	cdef long n_data = (n / samples_per_symbol) - 1
 	cdef cnp.ndarray[cnp.float64_t, ndim=2] one_min = np.ones((n_data, samples_per_symbol), dtype=np.float64) * np.max(wvf)
 	cdef cnp.ndarray[cnp.float64_t, ndim=2] zero_max = np.ones((n_data, samples_per_symbol), dtype=np.float64) * np.min(wvf)
