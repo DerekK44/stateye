@@ -2,6 +2,7 @@ from .utilities import (
     get_wvf_pts,
     filter,
     compute_abs_edge_time,
+    find_crossing,
     compute_overshoot,
     compute_undershoot,
 )
@@ -180,6 +181,7 @@ def pam4_waveform_analysis(
     compute_x1x0_oma(wvf_sampled, data, wvf, sampling_indices, sps, msmts, counts, pattern_length=8, format="PAM4")
     compute_x1x0_oma(wvf_sampled, data, wvf, sampling_indices, sps, msmts, counts, pattern_length=4, format="PAM4")
     compute_edge_statistics(msmts, counts, time, wvf, sampling_indices, data, period, format="PAM4")
+    compute_transition_time_outer(msmts, counts, time, wvf, sampling_indices, data, sps)
     return msmts, counts
 
 
@@ -380,6 +382,71 @@ def compute_oma_outer(
             # The extinction ratio is not defined for levels that are not positive
             msmts[er_key] = np.nan
         counts[er_key] = counts[oma_key]
+
+
+# Symbols before and after the edges used for the transmitter transition
+# time: the rising edge in 00000333333 and the falling edge in 33333000000
+TRANSITION_TIME_SYMBOLS_BEFORE = 5
+TRANSITION_TIME_SYMBOLS_AFTER = 6
+
+
+@timer
+def compute_transition_time_outer(
+    msmts: dict,
+    counts: dict,
+    time: np.ndarray,
+    wvf: np.ndarray,
+    sampling_indices: np.ndarray,
+    data: np.ndarray,
+    sps: float,
+) -> None:
+    """
+    Compute the transmitter transition time of a PAM4 signal, as in 180.9.12 of
+    IEEE P802.3dj:
+
+    'Transmitter transition time is defined as the slower of the time interval
+    of the transition from 20% of OMAouter to 80% of OMAouter, or from 80% of
+    OMAouter to 20% of OMAouter, for the rising and falling edges respectively.
+    [...] The 0% level and the 100% level are P0 and P3 as defined by the
+    OMAouter measurement procedure (see 180.9.5).  When the SSPRQ pattern is
+    used, the rising edge used for the measurement is that within the
+    00000333333 symbol sequence, and the falling edge is that within the
+    33333000000 symbol sequence.'
+
+    Those edges are used whatever the pattern is.  The two times are taken on
+    each edge and averaged over the edges, and stored as rise_time_20-80_outer
+    and fall_time_80-20_outer; transition_time_outer is the larger of the two.
+    It needs both, and the outer OMA.
+    """
+    p0, oma = msmts["zero_level_outer"], msmts["oma_outer"]
+    wvf = np.asarray(wvf)
+    for key, first, second in (("rise_time_20-80_outer", 0, 3), ("fall_time_80-20_outer", 3, 0)):
+        # Marks the last symbol before each edge
+        edges = filter(
+            first,
+            fbefore=np.array([first] * (TRANSITION_TIME_SYMBOLS_BEFORE - 1), dtype=int),
+            fafter=np.array([second] * TRANSITION_TIME_SYMBOLS_AFTER, dtype=int),
+            data=data,
+        )
+        durations = []
+        if np.isfinite(oma) and oma > 0:
+            for i in np.flatnonzero(edges):
+                # The edge is half a UI after the sampling point of symbol i.
+                # Look 1.5 UI either side of it.
+                start = max(int(np.ceil(sampling_indices[i] - sps)), 0)
+                stop = min(int(np.floor(sampling_indices[i] + 2 * sps)) + 1, len(wvf))
+                t20 = find_crossing(time[start:stop], wvf[start:stop], p0 + 0.2 * oma)
+                t80 = find_crossing(time[start:stop], wvf[start:stop], p0 + 0.8 * oma)
+                duration = t80 - t20 if second > first else t20 - t80
+                if np.isfinite(duration):
+                    durations.append(duration)
+        msmts[key], counts[key] = (np.mean(durations), len(durations)) if durations else (np.nan, 0)
+    num_rise, num_fall = counts["rise_time_20-80_outer"], counts["fall_time_80-20_outer"]
+    if (num_rise == 0) or (num_fall == 0):
+        msmts["transition_time_outer"], counts["transition_time_outer"] = np.nan, 0
+    else:
+        msmts["transition_time_outer"] = max(msmts["rise_time_20-80_outer"], msmts["fall_time_80-20_outer"])
+        counts["transition_time_outer"] = min(num_rise, num_fall)
 
 
 def central_2ui_of_runs(

@@ -195,6 +195,15 @@ for the signal to settle before the central 2 UI, these are estimates: they
 agree with the `_outer` values for a well-settled signal, but read differently
 when the edges settle slowly.
 
+The transmitter transition time of IEEE P802.3dj (180.9.12) is reported as
+`transition_time_outer`: the slower of `rise_time_20-80_outer`, from 20% to 80%
+of the outer OMA on the rising edge in the sequence 00000333333, and
+`fall_time_80-20_outer`, from 80% to 20% on the falling edge in 33333000000.
+The 0% and 100% levels are `zero_level_outer` and `three_level_outer`.  Both
+sequences have to be in the waveform (SSPRQ has each of them twice).  The
+standard measures it at the output of its reference receiver, so filter the
+waveform with that before adding it to the eye.
+
 ### A note on TDEC
 
 Transmitter dispersion and eye closure (TDEC) is implemented according to IEEE Std 802.3-2015 and requires a few values from the user in order to be specified properly:
