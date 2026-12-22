@@ -127,6 +127,7 @@ def pam4_histogram_analysis(
     msmts["tdecq_xp"] = 10*np.log10((msmts["oma_xp"]/6) * (1 / (Qt * tdecq_R_xp)))
 
     compute_overshoot_outer(sargs, msmts)
+    msmts["rlm"] = compute_rlm(sargs)
 
     compute_symbol_level_mse(sargs, msmts, 0, sargs["tidx1"], "zero_level_mse")
     compute_symbol_level_mse(sargs, msmts, sargs["tidx1"], sargs["tidx2"], "one_level_mse")
@@ -214,6 +215,36 @@ def compute_overshoot_outer(d: dict, msmts: dict) -> None:
     msmts["overshoot_outer"] = 100 * (p_max - msmts["three_level_outer"]) / msmts["oma_outer"]
     msmts["undershoot_outer"] = 100 * (msmts["zero_level_outer"] - p_min) / msmts["oma_outer"]
     msmts["power_excursion"] = np.maximum(p_max - msmts["average"], msmts["average"] - p_min)
+
+
+@timer
+def compute_rlm(d: dict) -> float:
+    """
+    Level separation mismatch ratio of a PAM-4 signal, R_LM in 120D.3.1.2 of
+    IEEE Std 802.3-2022:
+
+        Vmid = (V0 + V3) / 2
+        ES1 = (V1 - Vmid) / (V0 - Vmid)
+        ES2 = (V2 - Vmid) / (V3 - Vmid)
+        RLM = min(3 ES1, 3 ES2, 2 - 3 ES1, 2 - 3 ES2)
+
+    It is 1 for equally spaced levels.  V0 to V3 are the mean levels of the
+    four symbols at the sampling instant, over every waveform added to the eye
+    and whatever the symbols around them.
+
+    NaN if there are no samples of one of the symbols, or if V0 = V3.
+    """
+    samples = d["hd_symbol"][d["sidx"]]  # (ny, 4)
+    totals = np.sum(samples, axis=0)
+    if np.any(totals <= 0):
+        return np.nan
+    V0, V1, V2, V3 = d["y"] @ samples / totals
+    if V0 == V3:
+        return np.nan
+    Vmid = (V0 + V3) / 2
+    ES1 = (V1 - Vmid) / (V0 - Vmid)
+    ES2 = (V2 - Vmid) / (V3 - Vmid)
+    return min(3 * ES1, 3 * ES2, 2 - 3 * ES1, 2 - 3 * ES2)
 
 
 @timer

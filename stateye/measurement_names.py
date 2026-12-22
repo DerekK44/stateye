@@ -117,6 +117,7 @@ MEASUREMENTS = {
     "overshoot_outer": (float, None),
     "undershoot_outer": (float, None),
     "power_excursion": (float, "y"),
+    "rlm": (float, None),
     "abs_overshoot_time_xp": (float, "t"),
     "abs_overshoot_time_4140": (float, "t"),
     "abs_overshoot_time_8180": (float, "t"),

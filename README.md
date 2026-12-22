@@ -223,6 +223,11 @@ mW, the standard's limit in dBm applies to 10·log<sub>10</sub> of it.  These ar
 different from `overshoot_percentage_xp` (and `_4140`, `_8180`), which measure
 the peak after an edge.
 
+The level separation mismatch ratio of a PAM-4 signal, R<sub>LM</sub> in 120D.3.1.2
+of IEEE Std 802.3-2022, is reported as `rlm`.  It is 1 for equally spaced levels.
+It is computed from the mean level of each of the four symbols at the sampling
+instant, whatever the symbols around it, and is not defined if one of them is missing.
+
 ### A note on TDEC
 
 Transmitter dispersion and eye closure (TDEC) is implemented according to IEEE Std 802.3-2015 and requires a few values from the user in order to be specified properly:
