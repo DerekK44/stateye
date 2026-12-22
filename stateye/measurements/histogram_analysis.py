@@ -81,6 +81,7 @@ def pam4_histogram_analysis(
     tdecq_SER: float,
     data_values: list,
     symbols_known: bool = False,
+    tdecq_oma_outer: float = np.nan,
 ) -> dict:
     # Symbol (0, 1, 2 or 3) that each histogram in hist_data belongs to
     data_values = np.asarray(data_values)
@@ -124,7 +125,7 @@ def pam4_histogram_analysis(
     Qt = to_q_scale(tdecq_SER, rho_t=0.75)
 
     for suffix in ("outer", "outer4"):
-        compute_tdecq_outer(sargs, msmts, suffix, tdecq_s_noise, tdecq_ceq, tdecq_SER, Qt)
+        compute_tdecq_outer(sargs, msmts, suffix, tdecq_s_noise, tdecq_ceq, tdecq_SER, Qt, tdecq_oma_outer)
     tdecq_R_xp = compute_tdecq_r(sargs, msmts, msmts["oma_xp"], tdecq_s_noise, tdecq_ceq, tdecq_SER)
     msmts["tdecq_xp"] = 10*np.log10((msmts["oma_xp"]/6) * (1 / (Qt * tdecq_R_xp)))
 
@@ -507,6 +508,7 @@ def compute_tdecq_outer(
     Ceq: float,
     TARGET_SER: float,
     Qt: float,
+    oma_before_equalizer: float = np.nan,
 ) -> None:
     """
     TDECQ from the outer OMA (`suffix` "outer", or "outer4" for the estimate
@@ -520,11 +522,16 @@ def compute_tdecq_outer(
       thresholds.  Positive is up.
 
     All of them are NaN if TDECQ is not defined.
+
+    The thresholds are set from the OMA of the eye itself (OMA_TDECQ).
+    `oma_before_equalizer` is OMAouter in Equation (180-14), if the eye is of
+    an equalized waveform; if it is NaN, that is the OMA of the eye as well.
     """
     oma = msmts[f"oma_{suffix}"]
     sigma_G, shift_ui, trims = compute_tdecq_noise(d, msmts, oma, Ceq, TARGET_SER)
     R = np.sqrt(sigma_G**2 + S**2)
-    msmts[f"tdecq_{suffix}"] = 10*np.log10((oma/6) * (1 / (Qt * R)))
+    oma_outer = oma if np.isnan(oma_before_equalizer) else oma_before_equalizer
+    msmts[f"tdecq_{suffix}"] = 10*np.log10((oma_outer/6) * (1 / (Qt * R)))
     if not np.isfinite(msmts[f"tdecq_{suffix}"]):
         shift_ui, trims = np.nan, np.full(3, np.nan)
     msmts[f"tdecq_{suffix}_shift_ui"] = shift_ui

@@ -159,6 +159,8 @@ class Eye:
 
         self.tdecq_s_noise = 0.0
         self.tdecq_ceq = 1.0
+        # Outer OMA before the equalizer, for the TDECQ of an equalized waveform.  NaN if not set.
+        self.tdecq_oma_outer = np.nan
         self.tdecq_ser = 4.56e-4  # Symbol error rate.  1.6TBASE DR8 value from 802.3dj D2.1 is the default here.
 
     @abstractmethod
@@ -477,6 +479,7 @@ class Eye:
         self.threshold_lower *= gain
         self.threshold *= gain
         self.threshold_upper *= gain
+        self.tdecq_oma_outer *= gain
 
         # Levels, OMA, etc. come from the waveforms and are not recomputed from the histogram
         for mname, (_, direction) in MEASUREMENTS.items():
@@ -587,6 +590,7 @@ class Eye:
                     self.tdecq_ser,
                     self.data_values,
                     self.symbols_known,
+                    self.tdecq_oma_outer,
                 )
             self.__compute_histogram_analysis = False
         return self.__msmts
@@ -646,6 +650,22 @@ class Eye:
 
     def set_tdecq_ser(self, ser: float) -> None:
         self.tdecq_ser = float(ser)
+        self.__compute_histogram_analysis = True
+
+    def set_tdecq_oma_outer(self, oma: Optional[float] = None) -> None:
+        """
+        Set the outer OMA of the waveform before the reference equalizer, in the
+        eye's units of y (mV, mA or mW), for an eye of the equalized waveform.
+
+        It is OMAouter in Equation (180-14) of IEEE P802.3dj, and only replaces
+        the OMA there, in tdecq_outer and tdecq_outer4.  The thresholds and the
+        noise that could be added still come from the OMA of the eye itself
+        (OMA_TDECQ).  With None, the OMA of the eye itself is used throughout,
+        which is right for a waveform that is not equalized.
+        """
+        if oma is not None and not (np.isfinite(oma) and oma > 0):
+            raise ValueError(f"oma must be positive, or None to use the OMA of the eye.  Got: {oma}")
+        self.tdecq_oma_outer = np.nan if oma is None else float(oma)
         self.__compute_histogram_analysis = True
 
     def optimize_sampling_time(self, ber: float = 1e-12, max_offset_ui: float = 0.3) -> None:

@@ -285,6 +285,13 @@ Where `tdecq_outer` was measured is reported with it (and the same with `outer4`
 
 They are NaN when TDECQ is not defined.
 
+`stateye` does not equalize the waveform.  If you add one that has been through the reference equalizer, also give the outer OMA from before the equalizer:
+
+```python
+eye.set_tdecq_oma_outer(oma)  # in the units of the eye's y-direction; None to go back
+```
+IEEE P802.3dj sets the thresholds from the OMA of the equalized eye, but the OMA in the TDECQ formula, Equation (180-14), is that of the waveform before the equalizer.  They differ if the equalizer has a feedback tap: it reduces the OMA of the eye by a factor of 1 + b(1), and TDECQ would read 10·log<sub>10</sub>(1 + b(1)) too low.  The value given is only used in that formula, for `tdecq_outer` and `tdecq_outer4`.  The thresholds, their trims and `oma_outer` stay those of the eye.
+
 
 # Bath tub plots
 

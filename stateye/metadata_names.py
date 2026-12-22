@@ -38,5 +38,6 @@ METADATA = (
     "tdec_ber",
     "tdecq_s_noise",
     "tdecq_ceq",
-    "tdecq_ser"
+    "tdecq_ser",
+    "tdecq_oma_outer",
 )
