@@ -115,18 +115,15 @@ def pam4_histogram_analysis(
     msmts["d_lev"] = compute_d_lev(hist_data, sargs)
     counts["d_lev"] = pattern_counts
 
-    tdecq_R_outer = compute_tdecq_r(sargs, msmts, msmts["oma_outer"], tdecq_s_noise, tdecq_ceq, tdecq_SER)
-    tdecq_R_outer4 = compute_tdecq_r(sargs, msmts, msmts["oma_outer4"], tdecq_s_noise, tdecq_ceq, tdecq_SER)
-    tdecq_R_xp = compute_tdecq_r(sargs, msmts, msmts["oma_xp"], tdecq_s_noise, tdecq_ceq, tdecq_SER)
-    
     # Calculate Qt on the fly.  Sanity check:
     #     4.8e-4 SER => 3.414 Qt (used in 802.3-2022, for 100G/lane standards)
     #     4.56e-4 SER => 3.428 Qt (used in 802.3dj FR4-500, 1.6T-DR8)
     #     9.6e-3 SER => 2.489 Qt (used in 802.3dj 1.6T-DR8-2, FR4, LR4 with inner FEC)
     Qt = to_q_scale(tdecq_SER, rho_t=0.75)
 
-    msmts["tdecq_outer"] = 10*np.log10((msmts["oma_outer"]/6) * (1 / (Qt * tdecq_R_outer)))
-    msmts["tdecq_outer4"] = 10*np.log10((msmts["oma_outer4"]/6) * (1 / (Qt * tdecq_R_outer4)))
+    for suffix in ("outer", "outer4"):
+        compute_tdecq_outer(sargs, msmts, suffix, tdecq_s_noise, tdecq_ceq, tdecq_SER, Qt)
+    tdecq_R_xp = compute_tdecq_r(sargs, msmts, msmts["oma_xp"], tdecq_s_noise, tdecq_ceq, tdecq_SER)
     msmts["tdecq_xp"] = 10*np.log10((msmts["oma_xp"]/6) * (1 / (Qt * tdecq_R_xp)))
 
     compute_overshoot_outer(sargs, msmts)
@@ -457,6 +454,40 @@ def compute_tdec_r(
 # fraction of the OMA (180.9.6.4 of IEEE P802.3dj), tried in this many steps
 TDECQ_THRESHOLD_TRIM = 0.02
 TDECQ_NUM_TRIMS = 17
+
+
+@timer
+def compute_tdecq_outer(
+    d: dict,
+    msmts: dict,
+    suffix: str,
+    S: float,
+    Ceq: float,
+    TARGET_SER: float,
+    Qt: float,
+) -> None:
+    """
+    TDECQ from the outer OMA (`suffix` "outer", or "outer4" for the estimate
+    from runs of 4), Equation (180-14) of IEEE P802.3dj, stored as
+    tdecq_<suffix>, together with where it was measured:
+
+    - tdecq_<suffix>_shift_ui: how far the pair of sampling windows was shifted
+      from the sampling point, in UI.  Positive is later.
+    - tdecq_<suffix>_trim_lower, _middle, _upper: how far each threshold was
+      moved from its nominal value, as a percentage of the OMA that set the
+      thresholds.  Positive is up.
+
+    All of them are NaN if TDECQ is not defined.
+    """
+    oma = msmts[f"oma_{suffix}"]
+    sigma_G, shift_ui, trims = compute_tdecq_noise(d, msmts, oma, Ceq, TARGET_SER)
+    R = np.sqrt(sigma_G**2 + S**2)
+    msmts[f"tdecq_{suffix}"] = 10*np.log10((oma/6) * (1 / (Qt * R)))
+    if not np.isfinite(msmts[f"tdecq_{suffix}"]):
+        shift_ui, trims = np.nan, np.full(3, np.nan)
+    msmts[f"tdecq_{suffix}_shift_ui"] = shift_ui
+    for name, trim in zip(("lower", "middle", "upper"), trims):
+        msmts[f"tdecq_{suffix}_trim_{name}"] = 100 * trim / oma
 
 
 @timer

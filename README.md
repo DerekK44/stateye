@@ -260,6 +260,12 @@ The samples are taken from two windows, 0.04 UI wide and 0.1 UI apart.  As in IE
 
 The three thresholds are nominally the average power and the average -/+ OMA/3.  As in IEEE P802.3dj, each is moved by up to 2% of the OMA from there, to where TDECQ is smallest.
 
+Where `tdecq_outer` was measured is reported with it (and the same with `outer4` for `tdecq_outer4`):
+- `tdecq_outer_shift_ui`: the shift of the pair of windows from the sampling point, in UI.  Positive is later.
+- `tdecq_outer_trim_lower`, `tdecq_outer_trim_middle`, `tdecq_outer_trim_upper`: how far each threshold was moved from its nominal value, as a percentage of the OMA that set the thresholds (`oma_outer`).  Positive is up.
+
+They are NaN when TDECQ is not defined.
+
 
 # Bath tub plots
 
