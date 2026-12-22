@@ -8,7 +8,7 @@ from .utilities import (
 )
 import numpy as np
 from .timer import timer
-from typing import Tuple
+from typing import Optional, Tuple
 
 """
 Functions for analyzing time series waveforms prior to adding them to the
@@ -64,9 +64,13 @@ def nrz_waveform_analysis(
     sampling_indices: np.ndarray,
     initial_threshold: float,
     period: float,
+    symbols: Optional[np.ndarray] = None,
 ) -> Tuple[dict, dict]:
     """
     Perform all standard waveform measurements for a NRZ signal
+
+    `symbols` are the symbols that were sent, one per sampling index.  If they
+    are not known, they are decided by comparing the waveform to a threshold.
     """
     msmts = {}  # keep track of measured values
     counts = {}  # keep track of # of measurements observed for each value
@@ -76,14 +80,15 @@ def nrz_waveform_analysis(
 
     midpt_sampling_indices = (sampling_indices[1:] + sampling_indices[:-1]) / 2
     wvf_sampled_midpts = get_wvf_pts(midpt_sampling_indices, wvf)
-    data = (wvf_sampled > initial_threshold).astype(int)
+    data = (wvf_sampled > initial_threshold).astype(int) if symbols is None else symbols
     compute_value_at_crossing(wvf_sampled_midpts, data, 0, "zero_level_xp", msmts, counts)
     compute_value_at_crossing(wvf_sampled_midpts, data, 1, "one_level_xp", msmts, counts)
     msmts["threshold"] = 0.5 * (msmts["one_level_xp"] + msmts["zero_level_xp"])
     counts["threshold"] = min([counts["zero_level_xp"], counts["one_level_xp"]])
 
     # Re-compute data, one-level, and zero-level with newer sampling threshold
-    data = (np.array(wvf_sampled) > msmts["threshold"]).astype(int)
+    if symbols is None:
+        data = (np.array(wvf_sampled) > msmts["threshold"]).astype(int)
     compute_value_at_crossing(wvf_sampled_midpts, data, 0, "zero_level_xp", msmts, counts)
     compute_value_at_crossing(wvf_sampled_midpts, data, 1, "one_level_xp", msmts, counts)
     msmts["threshold"] = 0.5 * (msmts["one_level_xp"] + msmts["zero_level_xp"])
@@ -116,14 +121,20 @@ def pam4_waveform_analysis(
     initial_threshold_middle: float,
     initial_threshold_upper: float,
     period: float,
+    symbols: Optional[np.ndarray] = None,
 ) -> Tuple[dict, dict]:
     """
     Perform all standard waveform measurements for a 4-level PAM signal
+
+    `symbols` are the symbols that were sent, one per sampling index.  If they
+    are not known, they are decided by comparing the waveform to thresholds.
     """
     msmts = {}  # keep track of measured values
     counts = {}  # keep track of # of measurements observed for each value
 
     def determine_bits(sv: np.ndarray, t_lower: float, t_middle: float, t_upper: float) -> int:
+        if symbols is not None:
+            return symbols
         data = np.zeros(len(sv), dtype=int)
         data[(sv > t_lower) & (sv <= t_middle)] = 1
         data[(sv > t_middle) & (sv <= t_upper)] = 2

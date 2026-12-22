@@ -4,6 +4,7 @@ from .bathtub import to_q_scale
 from scipy.special import erfc
 from scipy.optimize import root, brentq
 from functools import lru_cache
+from typing import Optional
 import warnings
 
 """
@@ -79,6 +80,7 @@ def pam4_histogram_analysis(
     tdecq_ceq: float,
     tdecq_SER: float,
     data_values: list,
+    symbols_known: bool = False,
 ) -> dict:
     # Symbol (0, 1, 2 or 3) that each histogram in hist_data belongs to
     data_values = np.asarray(data_values)
@@ -129,10 +131,12 @@ def pam4_histogram_analysis(
     compute_overshoot_outer(sargs, msmts)
     msmts["rlm"] = compute_rlm(sargs)
 
-    compute_symbol_level_mse(sargs, msmts, 0, sargs["tidx1"], "zero_level_mse")
-    compute_symbol_level_mse(sargs, msmts, sargs["tidx1"], sargs["tidx2"], "one_level_mse")
-    compute_symbol_level_mse(sargs, msmts, sargs["tidx2"], sargs["tidx3"], "two_level_mse")
-    compute_symbol_level_mse(sargs, msmts, sargs["tidx3"], hist_data.shape[1], "three_level_mse")
+    limits = [0, sargs["tidx1"], sargs["tidx2"], sargs["tidx3"], hist_data.shape[1]]
+    for symbol, name in enumerate(("zero_level_mse", "one_level_mse", "two_level_mse", "three_level_mse")):
+        if symbols_known:
+            compute_symbol_level_mse(sargs, msmts, 0, hist_data.shape[1], name, symbol)
+        else:
+            compute_symbol_level_mse(sargs, msmts, limits[symbol], limits[symbol + 1], name)
 
 # Hit ratio of the largest and the smallest power of the eye, Pmax and Pmin,
 # that the overshoot, the undershoot and the power excursion are measured
@@ -264,8 +268,15 @@ def compute_symbol_level_mse(
     t_lower: int,
     t_upper: int,
     level_name: str,
+    symbol: Optional[int] = None,
 ):
-    h = d["hd"][d["sidx"], t_lower : t_upper]
+    """
+    Mean squared distance of the samples of a level from their mean, at the
+    sampling instant.  The level is what lies between two thresholds, given as
+    rows of the histogram, or only the samples of `symbol` there.
+    """
+    hd = d["hd"] if symbol is None else d["hd_symbol"][:, :, symbol]
+    h = hd[d["sidx"], t_lower : t_upper]
     y = d["y"][t_lower : t_upper]
     total = np.sum(h)
     if total > 0:

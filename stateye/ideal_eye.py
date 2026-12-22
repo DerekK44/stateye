@@ -1,6 +1,8 @@
+import warnings
 import numpy as np
 from .eye import Eye
 from .ideal_cdr import lock_ideal_cdr
+from .symbol_alignment import align_symbols, check_symbols
 from typing import Optional
 
 
@@ -57,7 +59,28 @@ class IdealEye(Eye):
         wvf: np.ndarray,
         wvf_units: str,
         sampling_offset: float = None,
+        symbols: Optional[np.ndarray] = None,
     ) -> None:
+        """
+        Adds a waveform to the eye.
+
+        Args:
+            - ``wvf`` (`np.ndarray`): The waveform, one value every `dt_sec`.
+            - ``wvf_units`` (`str`): Units of the waveform.
+            - ``sampling_offset`` (`float`): Sampling point in "adaptive" mode,
+                in samples from the edge.  Found from the waveform if omitted.
+            - ``symbols`` (`np.ndarray`): The symbols that were sent: one period
+                of the pattern, 0 to 3 for PAM4 and 0 or 1 for NRZ, as they
+                appear in the waveform (inverted if the waveform is).  The
+                waveform may start anywhere in the pattern, and need not hold
+                a whole number of periods.  These symbols then take the place
+                of the ones decided by slicing the waveform, some of which are
+                wrong when the eye is nearly closed.  If no alignment of the
+                pattern with the waveform is clearly the best one, there is a
+                warning and the decided symbols are used.
+        """
+        if symbols is not None:
+            symbols = check_symbols(symbols, num_levels=2 if self.format == "NRZ" else 4)
         wvf_array = self.convert_to_default_units(wvf, wvf_units)
         self.__check_samples_per_symbol(len(wvf_array))
         times = np.arange(len(wvf_array)) * self.dt
@@ -70,6 +93,7 @@ class IdealEye(Eye):
             zero_threshold=thr,
             samples_per_symbol=self.samples_per_symbol,
             format=self.format,
+            symbols=symbols,
         )
         if self.sampling_offset_mode == "half_ui":
             self.sampling_offset = self.samples_per_symbol / 2
@@ -85,10 +109,21 @@ class IdealEye(Eye):
             first_sample, len(wvf_array), self.samples_per_symbol
         )
 
+        if symbols is not None:
+            symbols, problem = align_symbols(
+                np.interp(sampling_instants, np.arange(len(wvf_array)), wvf_array), symbols
+            )
+            if symbols is None:
+                warnings.warn(
+                    f"The given symbols could not be aligned with the waveform: {problem}.  They are "
+                    "not used, and the symbols are decided from this waveform instead."
+                )
+
         self.process_data(
             wvf=wvf_array,
             time=times,
             sampling_times=sampling_instants * self.dt,
+            symbols=symbols,
         )
 
     def __check_samples_per_symbol(self, num_samples: int) -> None:

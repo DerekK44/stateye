@@ -4,6 +4,8 @@ from libc.math cimport round, exp, atan2, M_PI
 import numpy as np
 cimport numpy as cnp
 
+from .symbol_alignment import align_symbols
+
 cdef extern from "complex.h":
 	double complex exp(double complex z)
 
@@ -55,7 +57,7 @@ def four_levels(samples):
 	return levels, spread
 
 
-def pam4_sampling_offset(wvf, edge_index, samples_per_symbol):
+def pam4_sampling_offset(wvf, edge_index, samples_per_symbol, sent=None):
 	"""
 	Sampling point of a PAM-4 signal: the offset from the edge, in samples, where
 	the smallest of the three eyes is most open.
@@ -72,6 +74,9 @@ def pam4_sampling_offset(wvf, edge_index, samples_per_symbol):
 	   symbol above it and the highest samples of the symbol below it (the mean of
 	   1% of each, as for NRZ).  Take the phase where the smallest opening of the
 	   three is largest.
+
+	If `sent`, one period of the pattern that was sent, can be aligned with the
+	samples at that phase, those symbols are used instead of the decided ones.
 
 	Falls back to half a unit interval if four levels cannot be found.
 	"""
@@ -96,6 +101,9 @@ def pam4_sampling_offset(wvf, edge_index, samples_per_symbol):
 	# 2. Decide the symbols there, and find where the smallest eye is most open
 	thresholds = 0.5 * (levels[decision_phase][1:] + levels[decision_phase][:-1])
 	decided = np.searchsorted(thresholds, symbols[:, decision_phase])
+	if sent is not None:
+		aligned = align_symbols(symbols[:, decision_phase], sent).symbols
+		decided = decided if aligned is None else aligned
 	if np.any(np.bincount(decided, minlength=4) == 0):
 		return half_ui
 	lowest = np.empty((4, sps))
@@ -123,6 +131,7 @@ def lock_ideal_cdr(
 	long samples_per_symbol,
 	bint debug_mode = False,
 	str format = "NRZ",
+	symbols = None,
 ):
 	"""
 	Behavioral model of a CDR block.
@@ -142,6 +151,9 @@ def lock_ideal_cdr(
 		- samples_per_symbol (long): Samples per symbol (sampling rate)
 		- debug_mode (bint): If True, generates some diagnostics plots.
 		- format (str): "NRZ" or "PAM4".  Only changes how `sampling_offset` is found.
+		- symbols (np.ndarray): One period of the pattern that was sent, if it is
+			known.  Used to find `sampling_offset` if it can be aligned with the
+			waveform (see `align_symbols`), in place of symbols decided from it.
 
 	Returns:
 		- edge_offset (int):
@@ -201,7 +213,7 @@ def lock_ideal_cdr(
 	cdef long edge_index = <long>round(edge_offset_index)  # first index to start at
 	cdef double d_edge = <double>edge_index - edge_offset_index
 	if format == "PAM4":
-		sampling_offset_index = <double>pam4_sampling_offset(np.asarray(wvf), edge_index, samples_per_symbol)
+		sampling_offset_index = <double>pam4_sampling_offset(np.asarray(wvf), edge_index, samples_per_symbol, symbols)
 		sampling_offset_index += d_edge
 		return edge_offset_index, sampling_offset_index
 
@@ -211,6 +223,11 @@ def lock_ideal_cdr(
 	cdef cnp.ndarray[cnp.float64_t, ndim=1] eye_opening = np.zeros(samples_per_symbol, dtype=np.float64)
 	cdef double avg_data
 	cdef long num_ones_to_avg, num_zeros_to_avg
+	cdef bint is_one
+
+	aligned = None
+	if symbols is not None:
+		aligned = align_symbols(np.asarray(wvf)[edge_index + half_ui + samples_per_symbol * np.arange(n_data)], symbols).symbols
 
 	for i in range(n_data):
 		# Determine sign of data section
@@ -219,7 +236,8 @@ def lock_ideal_cdr(
 			avg_data += wvf[edge_index + j]
 		avg_data /= samples_per_symbol
 		# Add waveform to the corresponding zero_max/one_min matrix
-		if avg_data > threshold:
+		is_one = avg_data > threshold if aligned is None else aligned[i] == 1
+		if is_one:
 			for j in range(samples_per_symbol):
 				one_min[i, j] = wvf[edge_index + j]
 		else:

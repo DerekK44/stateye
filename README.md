@@ -228,6 +228,20 @@ of IEEE Std 802.3-2022, is reported as `rlm`.  It is 1 for equally spaced levels
 It is computed from the mean level of each of the four symbols at the sampling
 instant, whatever the symbols around it, and is not defined if one of them is missing.
 
+### Giving the symbols that were sent
+
+`stateye` decides which symbol each part of the waveform is by comparing it with thresholds at the sampling instant.  When the eye is nearly closed some of those decisions are wrong, which hides or invents the runs and edges that the levels, OMA, extinction ratio and transition time are measured on, and puts samples in the wrong histogram.  If you know the pattern that was sent, give it to `IdealEye.add_data`:
+
+```python
+eye.add_data(wvf, "mW", symbols=symbols)
+```
+
+`symbols` is one period of the pattern, 0 to 3 for PAM-4 and 0 or 1 for NRZ, as it appears in the waveform (so inverted, if the waveform is).  The waveform may start anywhere in the pattern and need not hold a whole number of periods: `stateye` finds the alignment that gives the largest correlation with the samples.  The aligned symbols are then used everywhere in place of the decided ones: for the levels, runs and edges, for sorting the waveform into the histograms (and so for the bathtubs, the error ratios and TDECQ), and for finding the sampling point in `adaptive` mode.
+
+If no alignment is clearly the best one, there is a warning that says why, and the decided symbols are used for that waveform.  This is the case if the pattern is another one, inverted, has the wrong Gray coding or has a symbol too many or too few, or if the waveform has fewer than 30 symbols.  `eye.symbols_known` tells whether the given symbols were used for every waveform added so far.
+
+For TDECQ, IEEE P802.3dj counts errors against the symbol that was sent (X<sub>n</sub> in Equation (180-8)), so give the symbols if any decision could be wrong.  Decided symbols can make TDECQ read too low, or make it undefined for an eye that has one.
+
 ### A note on TDEC
 
 Transmitter dispersion and eye closure (TDEC) is implemented according to IEEE Std 802.3-2015 and requires a few values from the user in order to be specified properly:

@@ -133,6 +133,8 @@ class Eye:
         self.dump_to_hdf5 = dump_to_hdf5
 
         self.num_bits = 0
+        # Whether the symbols sent were given for every waveform added so far
+        self.symbols_known = False
         self.__msmts = {k: np.nan for k, v in MEASUREMENTS.items() if v[0] is not list}
         self.__msmt_counts = {k: 0 for k, _ in MEASUREMENTS.items()}
         self.__compute_histogram_analysis = False
@@ -229,9 +231,17 @@ class Eye:
         wvf: np.ndarray,
         time: np.ndarray,
         sampling_times: np.ndarray,
+        symbols: Optional[np.ndarray] = None,
     ) -> None:
+        """
+        Measures the waveform and adds it to the histograms.  `symbols` are the
+        symbols that were sent, one per sampling time.  If they are not known,
+        they are decided by comparing the waveform to the thresholds.
+        """
         # recompute histogram metrics, since data is getting added
         self.__compute_histogram_analysis = True
+
+        self.symbols_known = (symbols is not None) and (self.symbols_known or self.num_bits == 0)
 
         # keep track of the bits processed
         n_cur_bits = len(sampling_times)
@@ -250,7 +260,8 @@ class Eye:
                 wvf,
                 sampling_indices,
                 self.threshold,
-                self.period
+                self.period,
+                symbols,
             )
             if not self.threshold_initialized:
                 # If multiple waveforms are added, use only the thresholds determined from the first one
@@ -265,7 +276,8 @@ class Eye:
                 self.threshold_lower,
                 self.threshold,
                 self.threshold_upper,
-                self.period
+                self.period,
+                symbols,
             )
             if not self.threshold_initialized:
                 # If multiple waveforms are added, use only the thresholds determined from the first one
@@ -350,7 +362,9 @@ class Eye:
 
         # Find the pattern indices for each sampling instant.
         sampling_values = np.interp(sampling_times, time, wvf)
-        if self.format == "NRZ":
+        if symbols is not None:
+            pass  # nothing to decide
+        elif self.format == "NRZ":
             def determine_bit(sv: float) -> int:
                 if sv > self.threshold:
                     return 1
@@ -371,7 +385,10 @@ class Eye:
                     return 1
                 else: # sv <= self.thresold_lower:
                     return 0
-        data_values = [determine_bit(sv) for sv in sampling_values]
+        if symbols is None:
+            data_values = [determine_bit(sv) for sv in sampling_values]
+        else:
+            data_values = [int(symbol) for symbol in symbols]
         pattern_indices = -1 * np.ones(len(sampling_times), dtype=int)
         for i in range(len(pattern_indices) - self.filter_width + 1):
             data_idx = i + self.filter_bits_before
@@ -569,6 +586,7 @@ class Eye:
                     self.tdecq_ceq,
                     self.tdecq_ser,
                     self.data_values,
+                    self.symbols_known,
                 )
             self.__compute_histogram_analysis = False
         return self.__msmts

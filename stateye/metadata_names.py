@@ -10,6 +10,7 @@ METADATA = (
     "samples_per_symbol",
     "dt",
     "num_bits",
+    "symbols_known",
     "format",
     "ymin",
     "ymax",
