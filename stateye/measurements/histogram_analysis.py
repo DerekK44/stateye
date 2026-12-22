@@ -129,10 +129,95 @@ def pam4_histogram_analysis(
     msmts["tdecq_outer4"] = 10*np.log10((msmts["oma_outer4"]/6) * (1 / (Qt * tdecq_R_outer4)))
     msmts["tdecq_xp"] = 10*np.log10((msmts["oma_xp"]/6) * (1 / (Qt * tdecq_R_xp)))
 
+    compute_overshoot_outer(sargs, msmts)
+
     compute_symbol_level_mse(sargs, msmts, 0, sargs["tidx1"], "zero_level_mse")
     compute_symbol_level_mse(sargs, msmts, sargs["tidx1"], sargs["tidx2"], "one_level_mse")
     compute_symbol_level_mse(sargs, msmts, sargs["tidx2"], sargs["tidx3"], "two_level_mse")
     compute_symbol_level_mse(sargs, msmts, sargs["tidx3"], hist_data.shape[1], "three_level_mse")
+
+# Hit ratio of the largest and the smallest power of the eye, Pmax and Pmin,
+# that the overshoot, the undershoot and the power excursion are measured
+# from: 1e-4 in IEEE P802.3dj (180.9.9, 180.9.10).  140.7.7 of IEEE Std
+# 802.3-2022 uses 1e-2.
+OVERSHOOT_HIT_RATIO = 1e-4
+
+
+def extreme_levels(d: dict, hit_ratio: float) -> tuple:
+    """
+    Returns (Pmax, Pmin), as defined in 140.7.7 of IEEE Std 802.3-2022:
+
+        Pmax is the smallest power level that results in the number of samples
+        above that level not exceeding the product of hit ratio and total
+        number of observed samples, with all samples acquired in a single unit
+        interval eye diagram.
+
+    and Pmin is the same from below.  The samples are the whole histogram of
+    the eye, at every time in the UI and from every waveform added to it.  The
+    weight in each row of the histogram is taken to be spread evenly over the
+    row.  A flat part of a waveform is drawn on the two rows nearest to it, so
+    the two levels are good to about a row: a fraction of a row for a signal
+    with noise, and up to 1.5 rows outwards if a level without any noise on it
+    sets them.
+
+    The eye is drawn with straight lines between the samples of a waveform, and
+    it is those lines that are counted, not the samples themselves.  The two
+    agree for a signal that changes little from one sample to the next.  Noise
+    that is independent from sample to sample counts for less on the lines.
+
+    A level is NaN if it is in the top (or bottom) row of the histogram, which
+    also holds everything that was beyond the histogram's range.
+    """
+    weight = np.sum(d["hd"], axis=0)  # of each row
+    total = np.sum(weight)
+    if not total > 0:
+        return np.nan, np.nan
+    target = hit_ratio * total
+    dy = d["dy"]
+
+    def level(weight):
+        # Weight above the bottom of each row, and above the top of the last one
+        above = np.append(np.cumsum(weight[::-1])[::-1], 0.0)
+        # The highest row with more than the target above its bottom
+        row = np.flatnonzero(above[:-1] > target)[-1]
+        if row == len(weight) - 1:
+            return np.nan
+        # Rows from the top of this row to the level
+        return row + 0.5 - (target - above[row + 1]) / weight[row]
+
+    row_max, row_min = level(weight), len(weight) - 1 - level(weight[::-1])
+    for name, row in (("Pmax", row_max), ("Pmin", row_min)):
+        if np.isnan(row):
+            warnings.warn(
+                f"extreme_levels: {name} is beyond the vertical range of the eye's histogram, so the "
+                "overshoot, undershoot and power excursion are not all defined.  Increase 'scale_y' to "
+                "widen the range."
+            )
+    return d["ymin"] + row_max * dy, d["ymin"] + row_min * dy
+
+
+@timer
+def compute_overshoot_outer(d: dict, msmts: dict) -> None:
+    """
+    Transmitter overshoot, undershoot and power excursion of a PAM-4 signal,
+    as defined in 180.9.9 and 180.9.10 of IEEE P802.3dj, which refer to 140.7.7
+    and 140.7.8 of IEEE Std 802.3-2022:
+
+        Overshoot = (Pmax - P3) / OMAouter * 100
+        Undershoot = (P0 - Pmin) / OMAouter * 100
+        Transmitter power excursion = max(Pmax - Paverage, Paverage - Pmin)
+
+    Pmax and Pmin are the largest and the smallest power of the eye at a hit
+    ratio of 1e-4 (see `extreme_levels`), P0, P3 and OMAouter are the outer
+    levels, and Paverage is the average of the waveform.  The overshoot and
+    the undershoot are percentages; the power excursion is a difference of two
+    powers, in the units of the eye (the standard gives its limit in dBm).
+    """
+    p_max, p_min = extreme_levels(d, OVERSHOOT_HIT_RATIO)
+    msmts["overshoot_outer"] = 100 * (p_max - msmts["three_level_outer"]) / msmts["oma_outer"]
+    msmts["undershoot_outer"] = 100 * (msmts["zero_level_outer"] - p_min) / msmts["oma_outer"]
+    msmts["power_excursion"] = np.maximum(p_max - msmts["average"], msmts["average"] - p_min)
+
 
 @timer
 def compute_d_lev(hist_data: np.ndarray, d: dict) -> float:

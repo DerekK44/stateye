@@ -204,6 +204,25 @@ sequences have to be in the waveform (SSPRQ has each of them twice).  The
 standard measures it at the output of its reference receiver, so filter the
 waveform with that before adding it to the eye.
 
+The transmitter overshoot, undershoot and power excursion of IEEE P802.3dj
+(180.9.9 and 180.9.10) are reported as `overshoot_outer`, `undershoot_outer` and
+`power_excursion`:
+
+- `overshoot_outer` = 100 × (Pmax − `three_level_outer`) / `oma_outer`
+- `undershoot_outer` = 100 × (`zero_level_outer` − Pmin) / `oma_outer`
+- `power_excursion` = max(Pmax − `average`, `average` − Pmin)
+
+Pmax is the smallest power that no more than 10<sup>-4</sup> of the eye is above,
+and Pmin the largest power that no more than 10<sup>-4</sup> of it is below, over
+the whole unit interval and every waveform added to the eye.  They are read from
+the eye's histogram, so they are good to about one of its rows (0.2% of its
+vertical range with the default `ny`), and are not defined if they fall outside
+of that range (increase `scale_y`).  The overshoot and the undershoot are
+percentages.  The power excursion is in the units of the eye: for a waveform in
+mW, the standard's limit in dBm applies to 10·log<sub>10</sub> of it.  These are
+different from `overshoot_percentage_xp` (and `_4140`, `_8180`), which measure
+the peak after an edge.
+
 ### A note on TDEC
 
 Transmitter dispersion and eye closure (TDEC) is implemented according to IEEE Std 802.3-2015 and requires a few values from the user in order to be specified properly:
